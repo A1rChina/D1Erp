@@ -632,6 +632,18 @@
 									</h3>
 								</div>
 
+								<!-- BOM Linkage Description Card -->
+								<div class="alert alert-info shadow-sm py-3 text-xs flex flex-col items-start gap-2 bg-info/5 border-info/20 text-info-content">
+									<div class="flex items-center gap-1.5 font-bold">
+										<Icon icon="mdi:link-variant" class="text-sm text-info" />
+										<span>BOM 纽带定义与应用说明</span>
+									</div>
+									<p class="text-[11px] leading-relaxed opacity-85">
+										此处的 BOM（物料清单）建立了<strong>项目产品代码（纽带端 B）</strong>与<strong>型材物料代码（纽带端 A）</strong>之间的联系纽带。
+										后续在“需求中心”下推预测需求（生成生产计划）时，系统将动态依据此 BOM 比例关系，<strong>解析并计算出对应执行单所需型材的物料需求数量</strong>，此明细作为<strong>缺料分析</strong>与仓库到货催办的核心数据源。
+									</p>
+								</div>
+
 								{#if selectedBom.length === 0}
 									<div class="border border-dashed border-base-300 rounded-box p-8 text-center text-xs text-base-content/40 bg-base-50/50">
 										<Icon icon="mdi:sitemap" class="text-4xl mx-auto opacity-35 mb-2" />
@@ -649,6 +661,8 @@
 													<th>客户</th>
 													<th>产品物料编码</th>
 													<th>产品名称</th>
+													<th>关联型材编码 (纽带A)</th>
+													<th>关联型材名称</th>
 													<th class="text-right">单台用量</th>
 													<th>单位</th>
 													<th>备注</th>
@@ -664,6 +678,8 @@
 														<td class="text-xs text-base-content/60">{bom.customer_name}</td>
 														<td class="font-mono text-xs text-primary">{bom.product_material_code || '-'}</td>
 														<td class="text-xs">{bom.product_name}</td>
+														<td class="font-mono text-xs text-warning">{selectedMaterial.material_code}</td>
+														<td class="text-xs text-base-content/70">{selectedMaterial.material_name}</td>
 														<td class="text-right font-bold text-xs text-success">{bom.usage_per_unit}</td>
 														<td>
 															<span class="badge badge-outline badge-xs">{bom.unit}</span>
@@ -858,13 +874,31 @@
 		<div class="modal-box max-w-lg">
 			<h3 class="font-bold text-lg flex items-center gap-2">
 				<Icon icon="mdi:sitemap-outline" class="text-primary" />
-				{bomModalMode === 'create' ? '添加BOM关联' : '编辑BOM关联'}
+				{bomModalMode === 'create' ? '添加BOM纽带关联' : '编辑BOM纽带关联'}
 			</h3>
 			<p class="py-1 text-xs text-base-content/55">
-				将该原材料与具体项目及产品关联，并录入单台用量。
+				建立产品代码与型材物料代码之间的计算纽带，录入单台定额用量。
 			</p>
 
-			<div class="space-y-4 py-4">
+			<!-- parent raw material profile details info card -->
+			<div class="bg-base-200/50 rounded-lg p-3 text-xs space-y-1 mb-3 border border-base-300">
+				<div class="flex justify-between items-center">
+					<span class="opacity-60 text-[11px]">关联型材物料编码 (纽带端 A)：</span>
+					<span class="font-mono font-bold text-warning">{selectedMaterial.material_code}</span>
+				</div>
+				<div class="flex justify-between items-center">
+					<span class="opacity-60 text-[11px]">型材物料名称：</span>
+					<span class="font-bold text-base-content/85">{selectedMaterial.material_name}</span>
+				</div>
+				{#if selectedMaterial.spec}
+					<div class="flex justify-between items-center">
+						<span class="opacity-60 text-[11px]">规格型号：</span>
+						<span class="text-base-content/75">{selectedMaterial.spec}</span>
+					</div>
+				{/if}
+			</div>
+
+			<div class="space-y-4 py-3">
 				<div class="form-control">
 					<label class="label py-1" for="bom-project">
 						<span class="label-text text-xs font-bold">关联项目 <span class="text-error">*</span></span>
