@@ -884,7 +884,7 @@
 
 				<div class="form-control">
 					<label class="label py-1" for="bom-product">
-						<span class="label-text text-xs font-bold">选择产品 <span class="text-error">*</span></span>
+						<span class="label-text text-xs font-bold">关联产品 <span class="text-error">*</span></span>
 					</label>
 					{#if bomForm.project_id == null}
 						<div class="text-xs text-base-content/40 bg-base-200 px-3 py-2 rounded">
@@ -912,13 +912,41 @@
 							{/each}
 						</select>
 					{:else}
-						<div class="text-xs text-error bg-error/10 px-3 py-2 rounded">
-							该项目下暂无产品档案，请前往 [项目资料] 添加产品。
+						<div class="space-y-2">
+							<div class="text-[11px] text-warning bg-warning/5 border border-warning/20 px-3 py-2 rounded">
+								⚠️ 该项目下暂无产品档案，请输入产品信息：
+							</div>
+							<div class="grid grid-cols-2 gap-3">
+								<div>
+									<label class="label py-0.5" for="manual-product-code">
+										<span class="label-text text-[10px] opacity-60">产品物料编码 *</span>
+									</label>
+									<input
+										id="manual-product-code"
+										type="text"
+										class="input input-bordered input-sm w-full font-mono text-xs"
+										placeholder="如 IC-CAB-028"
+										bind:value={bomForm.product_material_code}
+									/>
+								</div>
+								<div>
+									<label class="label py-0.5" for="manual-product-name">
+										<span class="label-text text-[10px] opacity-60">产品名称 *</span>
+									</label>
+									<input
+										id="manual-product-name"
+										type="text"
+										class="input input-bordered input-sm w-full text-xs"
+										placeholder="如 集成控制柜"
+										bind:value={bomForm.product_name}
+									/>
+								</div>
+							</div>
 						</div>
 					{/if}
 				</div>
 
-				{#if bomForm.product_name}
+				{#if bomForm.product_name && projectProducts.length > 0}
 					<div class="form-control">
 						<label class="label py-1" for="bom-product-name-display">
 							<span class="label-text text-xs font-bold text-base-content/50">已选产品名称</span>
