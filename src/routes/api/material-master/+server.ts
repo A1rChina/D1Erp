@@ -200,31 +200,55 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 			}
 
 			if (action === "add_bom") {
-				const { material_id, project_id, product_name, product_material_code, usage_per_unit, unit, remark } = body as {
+				const { material_id, project_id, items, product_name, product_material_code, usage_per_unit, unit, remark } = body as {
 					material_id: number;
 					project_id?: number;
-					product_name: string;
+					items?: Array<{
+						product_name: string;
+						product_material_code: string | null;
+						usage_per_unit: number;
+						unit: string;
+						remark: string | null;
+					}>;
+					product_name?: string;
 					product_material_code?: string;
-					usage_per_unit: number;
+					usage_per_unit?: number;
 					unit?: string;
 					remark?: string;
 				};
 
-				const newId =
-					devMaterialBom.length > 0 ? Math.max(...devMaterialBom.map((b) => b.id)) + 1 : 1;
 				const project = devProjects.find((p) => p.id === project_id);
-				devMaterialBom.push({
-					id: newId,
-					material_id,
-					project_id: project_id || null,
-					project_name: project?.project_name ?? null,
-					customer_name: project?.customer_name ?? null,
-					product_name,
-					product_material_code: product_material_code || null,
-					usage_per_unit: parseFloat(usage_per_unit as any),
-					unit: unit || "件",
-					remark: remark || null
-				});
+				if (items && items.length > 0) {
+					let newId = devMaterialBom.length > 0 ? Math.max(...devMaterialBom.map((b) => b.id)) + 1 : 1;
+					for (const item of items) {
+						devMaterialBom.push({
+							id: newId++,
+							material_id,
+							project_id: project_id || null,
+							project_name: project?.project_name ?? null,
+							customer_name: project?.customer_name ?? null,
+							product_name: item.product_name,
+							product_material_code: item.product_material_code || null,
+							usage_per_unit: parseFloat(item.usage_per_unit as any),
+							unit: item.unit || "件",
+							remark: item.remark || null
+						});
+					}
+				} else if (product_name) {
+					const newId = devMaterialBom.length > 0 ? Math.max(...devMaterialBom.map((b) => b.id)) + 1 : 1;
+					devMaterialBom.push({
+						id: newId,
+						material_id,
+						project_id: project_id || null,
+						project_name: project?.project_name ?? null,
+						customer_name: project?.customer_name ?? null,
+						product_name: product_name,
+						product_material_code: product_material_code || null,
+						usage_per_unit: parseFloat(usage_per_unit as any),
+						unit: unit || "件",
+						remark: remark || null
+					});
+				}
 				return json({ success: true });
 			}
 
@@ -347,31 +371,57 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 		}
 
 		if (action === "add_bom") {
-			const { material_id, project_id, product_name, product_material_code, usage_per_unit, unit, remark } = body as {
+			const { material_id, project_id, items, product_name, product_material_code, usage_per_unit, unit, remark } = body as {
 				material_id: number;
 				project_id?: number;
-				product_name: string;
+				items?: Array<{
+					product_name: string;
+					product_material_code: string | null;
+					usage_per_unit: number;
+					unit: string;
+					remark: string | null;
+				}>;
+				product_name?: string;
 				product_material_code?: string;
-				usage_per_unit: number;
+				usage_per_unit?: number;
 				unit?: string;
 				remark?: string;
 			};
 
-			await db
-				.prepare(
+			if (items && items.length > 0) {
+				const stmt = db.prepare(
 					`INSERT INTO material_product_bom (material_id, project_id, product_name, product_material_code, usage_per_unit, unit, remark)
 					 VALUES (?, ?, ?, ?, ?, ?, ?)`
-				)
-				.bind(
-					material_id,
-					project_id || null,
-					product_name,
-					product_material_code || null,
-					usage_per_unit,
-					unit || "件",
-					remark || null
-				)
-				.run();
+				);
+				const batchStmts = items.map((item) =>
+					stmt.bind(
+						material_id,
+						project_id || null,
+						item.product_name,
+						item.product_material_code || null,
+						item.usage_per_unit,
+						item.unit || "件",
+						item.remark || null
+					)
+				);
+				await db.batch(batchStmts);
+			} else if (product_name) {
+				await db
+					.prepare(
+						`INSERT INTO material_product_bom (material_id, project_id, product_name, product_material_code, usage_per_unit, unit, remark)
+						 VALUES (?, ?, ?, ?, ?, ?, ?)`
+					)
+					.bind(
+						material_id,
+						project_id || null,
+						product_name,
+						product_material_code || null,
+						usage_per_unit,
+						unit || "件",
+						remark || null
+					)
+					.run();
+			}
 
 			return json({ success: true });
 		}

@@ -265,7 +265,13 @@
 			if (res.ok) {
 				const json = (await res.json()) as any;
 				if (json.success) {
-					projectProducts = json.data.products || [];
+					projectProducts = (json.data.products || []).map((p: any) => ({
+						...p,
+						selected: false,
+						usage_per_unit: 1.0,
+						unit: p.unit || "件",
+						remark: ""
+					}));
 				}
 			}
 		} catch {
@@ -317,16 +323,79 @@
 	}
 
 	async function submitBom() {
-		if (!bomForm.project_id || !bomForm.product_name || !bomForm.product_material_code || bomForm.usage_per_unit == null) {
-			showToast("请填写所有必填字段", "error");
+		if (!bomForm.project_id) {
+			showToast("请选择关联项目", "error");
 			return;
 		}
+
 		try {
-			const action = bomModalMode === "create" ? "add_bom" : "update_bom";
+			let payload: any = {};
+			if (bomModalMode === "create") {
+				if (projectProducts.length > 0) {
+					const selected = projectProducts.filter((p) => p.selected);
+					if (selected.length === 0) {
+						showToast("请勾选至少一个关联产品", "error");
+						return;
+					}
+					// Validate
+					for (const item of selected) {
+						if (item.usage_per_unit == null || item.usage_per_unit <= 0) {
+							showToast(`请输入【${item.product_name}】的有效单台用量`, "error");
+							return;
+						}
+						if (!item.unit || !item.unit.trim()) {
+							showToast(`请输入【${item.product_name}】的计量单位`, "error");
+							return;
+						}
+					}
+					payload = {
+						action: "add_bom",
+						material_id: bomForm.material_id,
+						project_id: bomForm.project_id,
+						items: selected.map((item) => ({
+							product_name: item.product_name,
+							product_material_code: item.material_code,
+							usage_per_unit: parseFloat(item.usage_per_unit as any),
+							unit: item.unit.trim(),
+							remark: item.remark ? item.remark.trim() : null
+						}))
+					};
+				} else {
+					if (!bomForm.product_name || !bomForm.product_material_code || bomForm.usage_per_unit == null || !bomForm.unit) {
+						showToast("请填写所有必填字段", "error");
+						return;
+					}
+					payload = {
+						action: "add_bom",
+						material_id: bomForm.material_id,
+						project_id: bomForm.project_id,
+						product_name: bomForm.product_name,
+						product_material_code: bomForm.product_material_code,
+						usage_per_unit: parseFloat(bomForm.usage_per_unit as any),
+						unit: bomForm.unit,
+						remark: bomForm.remark || null
+					};
+				}
+			} else {
+				if (!bomForm.product_name || !bomForm.product_material_code || bomForm.usage_per_unit == null || !bomForm.unit) {
+					showToast("请填写所有必填字段", "error");
+					return;
+				}
+				payload = {
+					action: "update_bom",
+					id: bomForm.id,
+					product_name: bomForm.product_name,
+					product_material_code: bomForm.product_material_code,
+					usage_per_unit: parseFloat(bomForm.usage_per_unit as any),
+					unit: bomForm.unit,
+					remark: bomForm.remark || null
+				};
+			}
+
 			const res = await fetch("/api/material-master", {
 				method: "POST",
 				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({ action, ...bomForm }),
+				body: JSON.stringify(payload),
 			});
 			const json = (await res.json()) as any;
 			if (res.ok && json.success) {
@@ -352,14 +421,15 @@
 				headers: { "Content-Type": "application/json" },
 				body: JSON.stringify({ action: "delete_bom", id: bom.id }),
 			});
-			if (res.ok) {
+			const json = await res.json() as any;
+			if (res.ok && json.success) {
 				showToast("BOM已删除", "success");
 				if (selectedMaterial) {
 					await selectMaterial(selectedMaterial);
 					await fetchMaterials();
 				}
 			} else {
-				showToast("删除失败", "error");
+				showToast(json.error || "删除失败", "error");
 			}
 		} catch {
 			showToast("请求出错", "error");
@@ -397,11 +467,11 @@
 			<div class="flex flex-col sm:flex-row gap-3 w-full max-w-lg">
 				<label class="input input-bordered flex flex-1 items-center gap-2">
 					<Icon icon="mdi:magnify" class="text-base-content/45 text-lg" />
-					<input class="grow" type="search" placeholder="搜索物料编码、名称或供应商..." bind:value={search} />
+					<input class="grow" type="search" placeholder="搜索型材编码、名称或供应商..." bind:value={search} />
 				</label>
 				<button class="btn btn-primary" on:click={openCreateMaterialModal}>
 					<Icon icon="mdi:plus" class="text-lg" />
-					新增原材料
+					新增型材/原材料
 				</button>
 			</div>
 		</div>
@@ -459,8 +529,8 @@
 			<section class="card border-base-300 bg-base-100 border shadow-sm overflow-hidden min-h-[500px]">
 				<div class="border-base-300 bg-base-200/30 flex items-center justify-between border-b px-5 py-4">
 					<div>
-						<h2 class="text-lg font-bold">原材料清单</h2>
-						<p class="text-base-content/50 text-xs mt-0.5">点击行可查看BOM关联详情</p>
+						<h2 class="text-lg font-bold">型材 / 原材料清单</h2>
+						<p class="text-base-content/50 text-xs mt-0.5">点击行可查看使用该型材的BOM关联产品</p>
 					</div>
 					<div class="flex items-center gap-2">
 						<label class="flex items-center gap-1.5 cursor-pointer text-xs text-base-content/60">
@@ -486,8 +556,8 @@
 						<table class="table table-sm table-zebra w-full">
 							<thead class="bg-base-200/60 text-base-content/80">
 								<tr>
-									<th class="py-3 pl-5">物料编码</th>
-									<th>原材料名称</th>
+									<th class="py-3 pl-5">型材物料编码</th>
+									<th>型材/原材料名称</th>
 									<th>供应商</th>
 									<th class="text-center">共用标识</th>
 									<th class="text-center">BOM数</th>
@@ -599,11 +669,11 @@
 						<div class="flex items-center gap-2 shrink-0">
 							<button class="btn btn-primary btn-sm" on:click={openCreateBomModal}>
 								<Icon icon="mdi:plus" class="text-sm" />
-								添加BOM
+								关联使用该型材的产品
 							</button>
 							<button class="btn btn-ghost btn-sm border border-base-300" on:click={() => selectedMaterial && openEditMaterialModal(selectedMaterial)}>
 								<Icon icon="mdi:pencil-outline" class="text-sm" />
-								编辑
+								编辑型材
 							</button>
 						</div>
 					</div>
@@ -633,14 +703,23 @@
 								</div>
 
 								<!-- BOM Linkage Description Card -->
-								<div class="alert alert-info shadow-sm py-3 text-xs flex flex-col items-start gap-2 bg-info/5 border-info/20 text-info-content">
-									<div class="flex items-center gap-1.5 font-bold">
-										<Icon icon="mdi:link-variant" class="text-sm text-info" />
+								<div class="alert alert-info shadow-sm py-3.5 flex flex-col items-start gap-2 bg-info/10 border-info/20 text-info-content">
+									<div class="flex items-center gap-1.5 font-bold text-sm text-blue-900 dark:text-blue-200">
+										<Icon icon="mdi:link-variant" class="text-base text-info" />
 										<span>BOM 纽带定义与应用说明</span>
 									</div>
-									<p class="text-[11px] leading-relaxed opacity-85">
-										此处的 BOM（物料清单）建立了<strong>项目产品代码（纽带端 B）</strong>与<strong>型材物料代码（纽带端 A）</strong>之间的联系纽带。
-										后续在“需求中心”下推预测需求（生成生产计划）时，系统将动态依据此 BOM 比例关系，<strong>解析并计算出对应执行单所需型材的物料需求数量</strong>，此明细作为<strong>缺料分析</strong>与仓库到货催办的核心数据源。
+									<p class="text-xs leading-relaxed text-base-content/85" style="line-height: 1.6;">
+										此处的 BOM（物料清单）建立了
+										<strong class="text-blue-900 dark:text-blue-200 font-bold bg-blue-100/60 dark:bg-blue-950/60 px-1 py-0.5 rounded">项目产品代码 (纽带端 B)</strong>
+										与
+										<strong class="text-blue-900 dark:text-blue-200 font-bold bg-blue-100/60 dark:bg-blue-950/60 px-1 py-0.5 rounded">型材物料代码 (纽带端 A)</strong>
+										之间的联系纽带。
+										后续在“需求中心”下推预测需求（生成生产计划）时，系统将动态依据此 BOM 比例关系，
+										<strong>解析并计算出对应执行单所需型材的物料需求数量</strong>，此明细作为
+										<strong class="text-blue-900 dark:text-blue-200 font-bold bg-blue-100/60 dark:bg-blue-950/60 px-1 py-0.5 rounded">缺料分析</strong>
+										与
+										<strong class="text-blue-900 dark:text-blue-200 font-bold bg-blue-100/60 dark:bg-blue-950/60 px-1 py-0.5 rounded">仓库到货</strong>
+										催办的核心数据源。
 									</p>
 								</div>
 
@@ -653,7 +732,7 @@
 										</button>
 									</div>
 								{:else}
-									<div class="overflow-x-auto border border-base-300 rounded-box">
+									<div class="overflow-x-auto border border-base-300 rounded-box bg-base-100">
 										<table class="table table-sm w-full">
 											<thead class="bg-base-200/50 text-xs">
 												<tr>
@@ -661,31 +740,43 @@
 													<th>客户</th>
 													<th>产品物料编码</th>
 													<th>产品名称</th>
-													<th>关联型材编码 (纽带A)</th>
-													<th>关联型材名称</th>
 													<th class="text-right">单台用量</th>
 													<th>单位</th>
 													<th>备注</th>
-													<th class="text-center w-24">操作</th>
+													<th class="text-center w-20">操作</th>
 												</tr>
 											</thead>
 											<tbody>
 												{#each selectedBom as bom}
 													<tr class="hover:bg-base-200/25 transition">
 														<td>
-															<div class="font-bold text-xs">{bom.project_name}</div>
+															<div class="font-bold text-xs truncate max-w-[120px]" title={bom.project_name}>
+																{bom.project_name}
+															</div>
 														</td>
-														<td class="text-xs text-base-content/60">{bom.customer_name}</td>
-														<td class="font-mono text-xs text-primary">{bom.product_material_code || '-'}</td>
-														<td class="text-xs">{bom.product_name}</td>
-														<td class="font-mono text-xs text-warning">{selectedMaterial.material_code}</td>
-														<td class="text-xs text-base-content/70">{selectedMaterial.material_name}</td>
+														<td>
+															<div class="text-xs text-base-content/60 truncate max-w-[120px]" title={bom.customer_name}>
+																{bom.customer_name}
+															</div>
+														</td>
+														<td>
+															<div class="font-mono text-xs text-primary truncate max-w-[120px]" title={bom.product_material_code || ''}>
+																{bom.product_material_code || '-'}
+															</div>
+														</td>
+														<td>
+															<div class="text-xs truncate max-w-[120px]" title={bom.product_name}>
+																{bom.product_name}
+															</div>
+														</td>
 														<td class="text-right font-bold text-xs text-success">{bom.usage_per_unit}</td>
 														<td>
 															<span class="badge badge-outline badge-xs">{bom.unit}</span>
 														</td>
-														<td class="text-xs max-w-[160px] truncate text-base-content/60" title={bom.remark ?? ''}>
-															{bom.remark || '-'}
+														<td>
+															<div class="text-xs max-w-[120px] truncate text-base-content/60" title={bom.remark ?? ''}>
+																{bom.remark || '-'}
+															</div>
 														</td>
 														<td>
 															<div class="flex items-center justify-center gap-1">
@@ -725,7 +816,7 @@
 		<div class="modal-box max-w-lg">
 			<h3 class="font-bold text-lg flex items-center gap-2">
 				<Icon icon="mdi:layers-triple" class="text-primary" />
-				{materialModalMode === 'create' ? '新增原材料档案' : '编辑原材料档案'}
+				{materialModalMode === 'create' ? '新增型材/原材料档案' : '编辑型材/原材料档案'}
 			</h3>
 			<p class="py-1 text-xs text-base-content/55">
 				维护原材料的基础信息、规格参数、供应商及共用属性。
@@ -881,22 +972,24 @@
 			</p>
 
 			<!-- parent raw material profile details info card -->
-			<div class="bg-base-200/50 rounded-lg p-3 text-xs space-y-1 mb-3 border border-base-300">
-				<div class="flex justify-between items-center">
-					<span class="opacity-60 text-[11px]">关联型材物料编码 (纽带端 A)：</span>
-					<span class="font-mono font-bold text-warning">{selectedMaterial.material_code}</span>
-				</div>
-				<div class="flex justify-between items-center">
-					<span class="opacity-60 text-[11px]">型材物料名称：</span>
-					<span class="font-bold text-base-content/85">{selectedMaterial.material_name}</span>
-				</div>
-				{#if selectedMaterial.spec}
+			{#if selectedMaterial}
+				<div class="bg-base-200/50 rounded-lg p-3 text-xs space-y-1 mb-3 border border-base-300">
 					<div class="flex justify-between items-center">
-						<span class="opacity-60 text-[11px]">规格型号：</span>
-						<span class="text-base-content/75">{selectedMaterial.spec}</span>
+						<span class="opacity-60 text-[11px]">关联型材物料编码 (纽带端 A)：</span>
+						<span class="font-mono font-bold text-warning">{selectedMaterial.material_code}</span>
 					</div>
-				{/if}
-			</div>
+					<div class="flex justify-between items-center">
+						<span class="opacity-60 text-[11px]">型材物料名称：</span>
+						<span class="font-bold text-base-content/85">{selectedMaterial.material_name}</span>
+					</div>
+					{#if selectedMaterial.spec}
+						<div class="flex justify-between items-center">
+							<span class="opacity-60 text-[11px]">规格型号：</span>
+							<span class="text-base-content/75">{selectedMaterial.spec}</span>
+						</div>
+					{/if}
+				</div>
+			{/if}
 
 			<div class="space-y-4 py-3">
 				<div class="form-control">
@@ -916,126 +1009,219 @@
 					</select>
 				</div>
 
-				<div class="form-control">
-					<label class="label py-1" for="bom-product">
-						<span class="label-text text-xs font-bold">关联产品 <span class="text-error">*</span></span>
-					</label>
-					{#if bomForm.project_id == null}
-						<div class="text-xs text-base-content/40 bg-base-200 px-3 py-2 rounded">
-							请先选择关联项目
-						</div>
-					{:else if projectProducts.length > 0}
-						<select
-							id="bom-product"
-							class="select select-bordered select-sm w-full font-sans"
-							bind:value={bomForm.product_material_code}
-							on:change={(e) => {
-								const val = e.currentTarget.value;
-								const found = projectProducts.find((p) => p.material_code === val);
-								if (found) {
-									bomForm.product_name = found.product_name;
-									bomForm.unit = found.unit || bomForm.unit;
-								}
-							}}
-						>
-							<option value="">— 请选择产品 —</option>
-							{#each projectProducts as p}
-								<option value={p.material_code}>
-									{p.product_name} ({p.material_code})
-								</option>
-							{/each}
-						</select>
-					{:else}
-						<div class="space-y-2">
-							<div class="text-[11px] text-warning bg-warning/5 border border-warning/20 px-3 py-2 rounded">
-								⚠️ 该项目下暂无产品档案，请输入产品信息：
-							</div>
-							<div class="grid grid-cols-2 gap-3">
-								<div>
-									<label class="label py-0.5" for="manual-product-code">
-										<span class="label-text text-[10px] opacity-60">产品物料编码 *</span>
-									</label>
-									<input
-										id="manual-product-code"
-										type="text"
-										class="input input-bordered input-sm w-full font-mono text-xs"
-										placeholder="如 IC-CAB-028"
-										bind:value={bomForm.product_material_code}
-									/>
-								</div>
-								<div>
-									<label class="label py-0.5" for="manual-product-name">
-										<span class="label-text text-[10px] opacity-60">产品名称 *</span>
-									</label>
-									<input
-										id="manual-product-name"
-										type="text"
-										class="input input-bordered input-sm w-full text-xs"
-										placeholder="如 集成控制柜"
-										bind:value={bomForm.product_name}
-									/>
-								</div>
-							</div>
-						</div>
-					{/if}
-				</div>
-
-				{#if bomForm.product_name && projectProducts.length > 0}
+				{#if bomModalMode === 'edit'}
+					<!-- EDIT MODE: Single Product Edit -->
 					<div class="form-control">
 						<label class="label py-1" for="bom-product-name-display">
-							<span class="label-text text-xs font-bold text-base-content/50">已选产品名称</span>
+							<span class="label-text text-xs font-bold text-base-content/50">关联产品名称</span>
 						</label>
 						<input
 							id="bom-product-name-display"
 							type="text"
-							class="input input-bordered input-sm bg-base-200 text-base-content/60"
+							class="input input-bordered input-sm bg-base-200 text-base-content/60 font-sans"
 							value={bomForm.product_name}
 							readonly
 						/>
 					</div>
-				{/if}
-
-				<div class="grid grid-cols-2 gap-4">
-					<div class="form-control">
-						<label class="label py-1" for="bom-usage">
-							<span class="label-text text-xs font-bold">单台用量 <span class="text-error">*</span></span>
-						</label>
-						<input
-							id="bom-usage"
-							type="number"
-							step="0.01"
-							min="0.001"
-							class="input input-bordered input-sm font-bold text-success"
-							placeholder="如 1.0"
-							bind:value={bomForm.usage_per_unit}
-						/>
-					</div>
 
 					<div class="form-control">
-						<label class="label py-1" for="bom-unit">
-							<span class="label-text text-xs font-bold">单位 <span class="text-error">*</span></span>
+						<label class="label py-1" for="bom-product-code-display">
+							<span class="label-text text-xs font-bold text-base-content/50">产品物料编码</span>
 						</label>
 						<input
-							id="bom-unit"
+							id="bom-product-code-display"
 							type="text"
-							class="input input-bordered input-sm"
-							placeholder="套 / 件 / 束"
-							bind:value={bomForm.unit}
+							class="input input-bordered input-sm bg-base-200 text-base-content/60 font-mono"
+							value={bomForm.product_material_code}
+							readonly
 						/>
 					</div>
-				</div>
 
-				<div class="form-control">
-					<label class="label py-1" for="bom-remark">
-						<span class="label-text text-xs">备注说明</span>
-					</label>
-					<textarea
-						id="bom-remark"
-						class="textarea textarea-bordered textarea-xs min-h-[50px]"
-						placeholder="如有特殊工艺要求或安装位置说明，请在此注明..."
-						bind:value={bomForm.remark}
-					></textarea>
-				</div>
+					<div class="grid grid-cols-2 gap-4">
+						<div class="form-control">
+							<label class="label py-1" for="bom-usage">
+								<span class="label-text text-xs font-bold">单台用量 <span class="text-error">*</span></span>
+							</label>
+							<input
+								id="bom-usage"
+								type="number"
+								step="0.01"
+								min="0.001"
+								class="input input-bordered input-sm font-bold text-success"
+								placeholder="如 1.0"
+								bind:value={bomForm.usage_per_unit}
+							/>
+						</div>
+
+						<div class="form-control">
+							<label class="label py-1" for="bom-unit">
+								<span class="label-text text-xs font-bold">单位 <span class="text-error">*</span></span>
+							</label>
+							<input
+								id="bom-unit"
+								type="text"
+								class="input input-bordered input-sm"
+								placeholder="套 / 件 / 束"
+								bind:value={bomForm.unit}
+							/>
+						</div>
+					</div>
+
+					<div class="form-control">
+						<label class="label py-1" for="bom-remark">
+							<span class="label-text text-xs font-bold text-base-content/70">备注说明</span>
+						</label>
+						<textarea
+							id="bom-remark"
+							class="textarea textarea-bordered textarea-xs min-h-[50px]"
+							placeholder="如有特殊工艺要求或安装位置说明，请在此注明..."
+							bind:value={bomForm.remark}
+						></textarea>
+					</div>
+				{:else}
+					<!-- CREATE MODE: Multi-select Products or Manual Fallback -->
+					<div class="form-control">
+						<label class="label py-1" for="bom-product">
+							<span class="label-text text-xs font-bold">关联产品 (支持多选) <span class="text-error">*</span></span>
+						</label>
+						{#if bomForm.project_id == null}
+							<div class="text-xs text-base-content/40 bg-base-200 px-3 py-2 rounded">
+								请先选择关联项目
+							</div>
+						{:else if projectProducts.length > 0}
+							<!-- Multi-select list with individual inputs -->
+							<div class="text-[11px] text-base-content/50 mb-2">
+								💡 勾选需要关联的产品，并在展开的输入框中设置对应的单台用量、单位与备注：
+							</div>
+							<div class="max-h-60 overflow-y-auto border border-base-300 rounded-box divide-y divide-base-200 bg-base-50">
+								{#each projectProducts as p}
+									<div class="p-3 flex flex-col gap-2 transition hover:bg-base-200/40">
+										<label class="flex items-center gap-3 cursor-pointer">
+											<input
+												type="checkbox"
+												class="checkbox checkbox-primary checkbox-xs rounded"
+												bind:checked={p.selected}
+											/>
+											<div class="flex-1 min-w-0">
+												<div class="text-xs font-bold text-base-content/85 truncate">{p.product_name}</div>
+												<div class="font-mono text-[10px] text-base-content/50">{p.material_code}</div>
+											</div>
+										</label>
+
+										{#if p.selected}
+											<div class="grid grid-cols-[1.2fr_1fr_2fr] gap-2 pl-7 pt-1 items-end">
+												<div>
+													<span class="text-[10px] text-base-content/60 block mb-0.5 font-semibold">单台用量</span>
+													<input
+														type="number"
+														step="0.01"
+														min="0.001"
+														class="input input-bordered input-xs w-full text-success font-bold text-xs"
+														placeholder="用量"
+														bind:value={p.usage_per_unit}
+													/>
+												</div>
+												<div>
+													<span class="text-[10px] text-base-content/60 block mb-0.5 font-semibold">单位</span>
+													<input
+														type="text"
+														class="input input-bordered input-xs w-full text-xs"
+														placeholder="单位"
+														bind:value={p.unit}
+													/>
+												</div>
+												<div>
+													<span class="text-[10px] text-base-content/60 block mb-0.5 font-semibold">备注</span>
+													<input
+														type="text"
+														class="input input-bordered input-xs w-full text-xs"
+														placeholder="选填备注"
+														bind:value={p.remark}
+													/>
+												</div>
+											</div>
+										{/if}
+									</div>
+								{/each}
+							</div>
+						{:else}
+							<!-- Manual Fallback Mode -->
+							<div class="space-y-3">
+								<div class="text-[11px] text-warning bg-warning/5 border border-warning/20 px-3 py-2 rounded">
+									⚠️ 该项目下暂无产品档案，请输入单个产品信息进行关联：
+								</div>
+								<div class="grid grid-cols-2 gap-3">
+									<div>
+										<label class="label py-0.5" for="manual-product-code">
+											<span class="label-text text-[10px] opacity-60">产品物料编码 *</span>
+										</label>
+										<input
+											id="manual-product-code"
+											type="text"
+											class="input input-bordered input-sm w-full font-mono text-xs"
+											placeholder="如 IC-CAB-028"
+											bind:value={bomForm.product_material_code}
+										/>
+									</div>
+									<div>
+										<label class="label py-0.5" for="manual-product-name">
+											<span class="label-text text-[10px] opacity-60">产品名称 *</span>
+										</label>
+										<input
+											id="manual-product-name"
+											type="text"
+											class="input input-bordered input-sm w-full text-xs"
+											placeholder="如 集成控制柜"
+											bind:value={bomForm.product_name}
+										/>
+									</div>
+								</div>
+
+								<div class="grid grid-cols-2 gap-4">
+									<div class="form-control">
+										<label class="label py-1" for="manual-bom-usage">
+											<span class="label-text text-xs font-bold">单台用量 <span class="text-error">*</span></span>
+										</label>
+										<input
+											id="manual-bom-usage"
+											type="number"
+											step="0.01"
+											min="0.001"
+											class="input input-bordered input-sm font-bold text-success"
+											placeholder="如 1.0"
+											bind:value={bomForm.usage_per_unit}
+										/>
+									</div>
+
+									<div class="form-control">
+										<label class="label py-1" for="manual-bom-unit">
+											<span class="label-text text-xs font-bold">单位 <span class="text-error">*</span></span>
+										</label>
+										<input
+											id="manual-bom-unit"
+											type="text"
+											class="input input-bordered input-sm"
+											placeholder="套 / 件 / 束"
+											bind:value={bomForm.unit}
+										/>
+									</div>
+								</div>
+
+								<div class="form-control">
+									<label class="label py-1" for="manual-bom-remark">
+										<span class="label-text text-xs">备注说明</span>
+									</label>
+									<textarea
+										id="manual-bom-remark"
+										class="textarea textarea-bordered textarea-xs min-h-[50px]"
+										placeholder="如有特殊工艺要求或安装位置说明，请在此注明..."
+										bind:value={bomForm.remark}
+									></textarea>
+								</div>
+							</div>
+						{/if}
+					</div>
+				{/if}
 			</div>
 
 			<div class="modal-action">

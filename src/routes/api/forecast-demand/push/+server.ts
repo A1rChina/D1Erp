@@ -72,7 +72,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 						orderCode, 
 						bomItem.profile_code, 
 						bomItem.profile_name, 
-						p.quantity * bomItem.usage_per_unit, 
+						p.quantity, 
 						new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10)
 					).run();
 				}

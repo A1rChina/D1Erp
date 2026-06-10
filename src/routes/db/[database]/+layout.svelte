@@ -1,9 +1,9 @@
 <script lang="ts">
+	import { invalidateAll } from "$app/navigation";
 	import { page } from "$app/stores";
+	import { sqlite2sql } from "$lib/sqlite2sql";
 	import { t } from "svelte-i18n";
 	import type { LayoutData } from "./$types";
-	import { sqlite2sql } from "$lib/sqlite2sql";
-	import { invalidateAll } from "$app/navigation";
 
 	export let data: LayoutData;
 
@@ -53,11 +53,20 @@
 			</a>
 		</div>
 		<div class="flex-none gap-2">
+			{#if $page.url.pathname.endsWith("/grid")}
+				<a class="btn-neutral btn-sm btn" href="/db/{$page.params.database}">
+					返回数据库
+				</a>
+			{:else}
+				<a class="btn-accent btn-sm btn" href="/db/{$page.params.database}/grid">
+					多维表格
+				</a>
+			{/if}
 			{#if $page.params.table}
 				<span class="px-4 font-bold">
 					{$page.params.table}
 				</span>
-			{:else}
+			{:else if !$page.url.pathname.endsWith("/grid")}
 				<button class="btn-outline btn-sm btn" on:click={import_db}>
 					{$t("import")}
 				</button>

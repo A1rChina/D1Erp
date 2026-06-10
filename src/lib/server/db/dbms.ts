@@ -12,13 +12,13 @@ export function DBMS(
 	const results: Record<string, D1Database> = {};
 	for (const k of keys) {
 		const e = env[k];
-		if (typeof e === "string") {
+		if (!e || typeof e !== "object") {
 			continue;
 		}
 		if (!("prepare" in e)) {
 			continue;
 		}
-		results[k.replace(/^DB_?/, "") || "default"] = e;
+		results[k.replace(/^DB_?/, "") || "default"] = e as D1Database;
 	}
 	return results;
 }

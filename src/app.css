@@ -3,7 +3,7 @@
 @plugin "daisyui";
 
 * {
-	@apply relative font-sans;
+	@apply font-sans;
 }
 
 *::-webkit-scrollbar {
