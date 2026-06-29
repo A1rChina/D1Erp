@@ -1,217 +1,200 @@
-# D1 Manager
+# D1 ERP 工作台
 
-D1 Manager is a web UI and API for Cloudflare D1, a serverless SQL database. It provides a user-friendly interface for managing databases, tables, and records, as well as an API for performing operations programmatically. D1 Manager simplifies database management, enabling users to focus on their data.
+本项目是一个基于 SvelteKit、Cloudflare Pages 和 Cloudflare D1 的 ERP 风格运营工作台。项目最初来自 D1 数据库管理工具，现在的方向是把 Forecast 需求、生产计划、仓库、执行、主数据和数据库管理整合到一个业务驾驶舱里。
 
-[![semantic-query-demo](./images/semantic-query-demo.gif)](https://storage.jacoblin.cool/semantic-query-demo.mp4)
+## 当前范围
 
-## Features
+- ERP 驾驶舱首页和模块导航。
+- Forecast 需求池、客户订单、生产计划、周计划执行、生产报工、销售出库、收货日历、库存台账、不良跟踪和主数据页面。
+- Cloudflare D1 数据库管理页面，包括数据库、表、记录、SQL 执行、导出和多维表格工作区。
+- 面向业务表和网格元数据的 D1 migrations。
+- 部分流程在 D1 绑定不可用时使用本地开发数据作为兜底。
 
-- [x] Multiple D1 Databases
-- [x] List all tables in a database
-- [x] Show table schema
-- [x] Run SQL queries
-- [x] Run Semantic Queries (OpenAI API or Cloudflare AI Worker)
-- [x] Edit table data through UI
-- [x] I18n support (English, Chinese, Spanish, Japanese) [add more](./locales/) ([Online Editor](https://fink.inlang.com/github.com/JacobLinCool/d1-manager))
-- [x] API support (see [routes/api](./src/routes/api/) for details)
-- [x] Full-Linkage Document Lineage Trace (需求池全链路单据追溯，纵向下查与穿透查看)
+## 技术栈
 
-## ERP Page Architecture
+- SvelteKit 2 和 Svelte 5
+- Vite
+- Tailwind CSS 和 daisyUI
+- Cloudflare Pages adapter
+- Cloudflare D1 bindings
+- Wrangler
+- pnpm
+- Vitest 和 Playwright
 
-The application homepage is planned as an operations cockpit. The first step builds a consistent page frame and route entry for each business module; detailed business data, forms, and workflows can be added module by module later.
+`package.json` 声明的包管理器是 `pnpm@10.10.0`。安装依赖、构建和部署时优先使用 pnpm。
 
-```text
-驾驶舱
+## 目录结构
 
-需求中心
-├─ Forecast需求池
-├─ 客户订单
-├─ 生产计划
-├─ 周计划执行跟踪
+| 路径                               | 作用                                                    |
+| ---------------------------------- | ------------------------------------------------------- |
+| `src/routes/+page.svelte`          | ERP 驾驶舱首页。                                        |
+| `src/routes/+layout.svelte`        | 顶部导航和模块菜单。                                    |
+| `src/lib/erp/modules.ts`           | ERP 模块注册表，供导航和动态占位页共用。                |
+| `src/routes/[module]`              | 尚未做专属页面的业务模块占位路由。                      |
+| `src/routes/<module>/+page.svelte` | 已实现的业务模块页面。                                  |
+| `src/routes/api/**/+server.ts`     | 业务接口和 D1 管理接口。                                |
+| `src/routes/db/**`                 | D1 数据库管理和多维表格工作区。                         |
+| `src/components`                   | 业务页面共用组件。                                      |
+| `src/lib/grid`                     | 网格 schema、关系字段和 D1 同步逻辑。                   |
+| `src/lib/plugin`                   | 原 D1 管理器插件面板，例如表浏览、CSV、查询和语义查询。 |
+| `src/lib/server`                   | 服务端数据库、AI 和开发数据兜底逻辑。                   |
+| `migrations`                       | Cloudflare D1 SQL 迁移文件。                            |
+| `locales` 和 `project.inlang`      | 原项目保留的多语言资源。                                |
+| `static`                           | SvelteKit 静态资源。                                    |
+| `tests`                            | Playwright 测试。                                       |
 
-基础资料
-├─ 项目资料
+## 业务路由
 
-资源中心
-├─ 型材管理
-├─ 工装管理
-├─ 设备管理
+| 区域     | 模块            | 路由                    | 状态             |
+| -------- | --------------- | ----------------------- | ---------------- |
+| 驾驶舱   | 首页            | `/`                     | 已建             |
+| 需求中心 | Forecast 需求池 | `/forecast-demand`      | 已建             |
+| 需求中心 | 客户订单        | `/customer-orders`      | 已建             |
+| 需求中心 | 生产计划        | `/production-plans`     | 已建             |
+| 需求中心 | 周计划执行跟踪  | `/weekly-execution`     | 已建             |
+| 主数据   | 项目资料        | `/project-master`       | 已建             |
+| 主数据   | 供应商资料      | `/supplier-master`      | 已建             |
+| 主数据   | 原材料资料      | `/material-master`      | 已建             |
+| 主数据   | 工装管理        | `/tooling-management`   | 已建             |
+| 主数据   | 设备管理        | `/equipment-management` | 已建             |
+| 仓库中心 | 收货日历        | `/warehouse`            | 已建             |
+| 仓库中心 | 库存台账        | `/inventory`            | 已建             |
+| 执行中心 | 采购入库        | `/purchase-inbound`     | 占位             |
+| 执行中心 | 销售出库        | `/sales-outbound`       | 已建，类型清理中 |
+| 执行中心 | 生产报工        | `/production-reporting` | 已建             |
+| 执行中心 | 设备停机        | `/equipment-downtime`   | 占位             |
+| 执行中心 | 不良跟踪        | `/defect-tracking`      | 已建，类型清理中 |
+| 数据中心 | 周报中心        | `/weekly-reports`       | 占位             |
+| 数据中心 | KPI 分析        | `/kpi-analysis`         | 占位             |
+| 数据中心 | 数据分析        | `/data-analysis`        | 占位             |
 
-执行中心
-├─ 采购入库
-├─ 销售出库
-├─ 生产报工
-├─ 设备停机
-├─ 不良跟踪
+数据库管理路由单独保留：
 
-异常中心
-├─ 异常登记
-├─ 异常处理
-├─ 异常关闭
+| 路由                     | 作用               |
+| ------------------------ | ------------------ |
+| `/db/{database}`         | 数据库管理入口。   |
+| `/db/{database}/{table}` | 表数据查看和编辑。 |
+| `/db/{database}/grid`    | 多维表格工作区。   |
 
-数据中心
-├─ 周报中心
-├─ KPI分析
-├─ 数据分析
-```
+## API 范围
 
-| Center     | Page           | Route                     |
-| ---------- | -------------- | ------------------------- |
-| 驾驶舱     | 首页           | `/`                       |
-| 需求中心   | Forecast需求池 | `/forecast-demand`        |
-| 需求中心   | 客户订单       | `/customer-orders`        |
-| 需求中心   | 生产计划       | `/production-plans`       |
-| 需求中心   | 周计划执行跟踪 | `/weekly-execution`       |
-| 基础资料   | 项目资料       | `/project-master`         |
-| 资源中心   | 型材管理       | `/profile-management`     |
-| 资源中心   | 工装管理       | `/tooling-management`     |
-| 资源中心   | 设备管理       | `/equipment-management`   |
-| 执行中心   | 采购入库       | `/purchase-inbound`       |
-| 执行中心   | 销售出库       | `/sales-outbound`         |
-| 执行中心   | 生产报工       | `/production-reporting`   |
-| 执行中心   | 设备停机       | `/equipment-downtime`     |
-| 执行中心   | 不良跟踪       | `/defect-tracking`        |
-| 异常中心   | 异常登记       | `/exception-registration` |
-| 异常中心   | 异常处理       | `/exception-handling`     |
-| 异常中心   | 异常关闭       | `/exception-closure`      |
-| 数据中心   | 周报中心       | `/weekly-reports`         |
-| 数据中心   | KPI分析        | `/kpi-analysis`           |
-| 数据中心   | 数据分析       | `/data-analysis`          |
-| 数据库管理 | D1 表管理      | `/db/{database}`          |
-| 数据库管理 | 多维表格       | `/db/{database}/grid`     |
+业务接口位于 `src/routes/api`：
 
-## Setup
+- `/api/forecast-demand`
+- `/api/forecast-demand/push`
+- `/api/forecast-demand/close`
+- `/api/forecast-demand/seed-lineage`
+- `/api/customer-orders`
+- `/api/customer-orders/inbound`
+- `/api/production-plans`
+- `/api/production-reporting`
+- `/api/sales-outbound`
+- `/api/inventory`
+- `/api/project-master`
+- `/api/supplier-master`
+- `/api/material-master`
+- `/api/tooling-management`
+- `/api/equipment-management`
+- `/api/delivery-requirements`
+- `/api/lineage`
+- `/api/grid/*`
+- `/api/db/*`
 
-1. Fork this repo
-2. Setup a **Cloudflare Pages** with the forked repo
-    - Select the **SveltKit** framework preset.
-    - Build command: `npm run build`
-    - Build output directory: `.svelte-kit/cloudflare`
-3. Use **Cloudflare Access** to protect the your site
-    - The default access rules only restrict access to preview pages, so make sure to add other urls you want protected.
-4. **Bind databases** to `DB_*` environment variables
+D1 数据库管理接口仍是系统的一部分。ERP 页面和运营数据视图在开发、排错和数据核实时，都需要保留底层数据库访问能力。
 
-![bind-d1](./images/bind-d1.png)
+## 数据库迁移
 
-> Note: You can bind multiple databases to the manager. In theis example, `DB` will be `default` in the UI, and `DB_test` will be `test`.
+SQL 迁移文件位于 `migrations`。使用 Wrangler 执行：
 
-### Environment Variables
-
-Some plugins (e.g. Semantic Query) require additional environment variables to be set.
-
-![set-env-var](./images/set-env-var.png)
-
-Also, there are some configuration options that can be set through environment variables.
-
-- `SHOW_INTERNAL_TABLES`: Show internal tables (`splite_*` and `d1_*`) in the UI.
-
-#### Semantic Query
-
-You can use OpenAI API or Cloudflare AI Worker to run Semantic Query.
-
-OpenAI API:
-
-- `OPENAI_API_KEY`: OpenAI API key for Semantic Query.
-- `OPENAI_API_URL`: You may use this with Cloudflare AI Gateway to proxy requests to OpenAI API.
-- `OPENAI_MODEL`: OpenAI API model for Semantic Query. Default to `gpt-4.1-mini`.
-
-Cloudflare AI Worker:
-
-- `AI`: Bind a Cloudflare AI Worker to this variable.
-- `CFAI_MODEL`: Cloudflare AI Worker model for Semantic Query. Default to `@cf/mistral/mistral-7b-instruct-v0.1`.
-
-## 数据库表结构与迁移 (Database Schema & Migrations)
-
-本项目使用 Cloudflare D1 作为 SQL 数据库（基于 SQLite）。
-
-### 数据库迁移命令 (Setup & Migration Commands)
-
-查看本地迁移状态：
 ```bash
-npx wrangler d1 migrations list d1 --local
+pnpm wrangler d1 migrations list d1 --local
+pnpm wrangler d1 migrations apply d1 --local
+pnpm wrangler d1 migrations apply d1 --remote
 ```
 
-应用数据库迁移到本地开发数据库：
+主要表组：
+
+- `forecast_demand`、`execution_order` 和相关 lineage 表，用于需求到执行的追踪。
+- `project_master`、`supplier_master`、`material_master`、BOM、工装和设备表，用于主数据。
+- `inventory_ledger` 和 `inventory_transaction`，用于原材料、在制品、成品和不良品库存。
+- `production_plan` 和 MES 报工表，用于计划和执行。
+- 交付需求和销售出库表，用于发货计划和出库执行。
+- `grid_field_meta`，用于多维表格配置。
+
+迁移文件一旦应用到真实 D1 数据库，就不要删除、重排或重编号。
+
+## 本地开发
+
+安装依赖：
+
 ```bash
-npx wrangler d1 migrations apply d1 --local
+pnpm install
 ```
 
-应用数据库迁移到线上远程数据库：
+启动开发服务器：
+
 ```bash
-npx wrangler d1 migrations apply d1 --remote
+pnpm dev
 ```
 
-### 数据表结构说明 (Table Schemas)
+检查、构建和测试：
 
-#### 1. `forecast_demand` (Forecast 需求池主表)
-存储预测需求的表。
-- `id` (INTEGER PRIMARY KEY AUTOINCREMENT) - 自增主键。
-- `demand_code` (TEXT UNIQUE NOT NULL) - 需求编码（如：`Project-A-2026W24`）。
-- `project_name` (TEXT NOT NULL) - 项目名称（如：`Project-A`）。
-- `customer_name` (TEXT NOT NULL) - 客户名称（如：`华东客户`）。
-- `material_code` (TEXT NOT NULL) - 物料编码（如：`IC-CAB-028`）。
-- `material_name` (TEXT NOT NULL) - 物料名称（如：`集成控制柜`）。
-- `demand_year_week` (TEXT NOT NULL) - 需求年周（格式：`2026-W24`）。
-- `estimated_qty` (INTEGER NOT NULL DEFAULT 0) - 预估总量。
-- `pushed_qty` (INTEGER NOT NULL DEFAULT 0) - 已下推数量。
-- `status` (INTEGER NOT NULL DEFAULT 1) - 状态：1-未下推, 2-部分下推, 3-自动结案, 4-手动结案。
-- `created_at` / `updated_at` (TEXT) - 创建和更新时间。
-- `create_by` (TEXT) - 创建人。
+```bash
+pnpm check
+pnpm build
+pnpm test:unit
+pnpm test
+```
 
-#### 2. `execution_order` (执行订单子表)
-记录下推执行订单的子表。
-- `id` (INTEGER PRIMARY KEY AUTOINCREMENT) - 自增主键。
-- `execution_code` (TEXT UNIQUE NOT NULL) - 执行订单号（如：`Project-A-2026W23-EO01`）。
-- `forecast_demand_id` (INTEGER NOT NULL) - 关联的 Forecast 主表 ID（物理外键，支持级联删除 `ON DELETE CASCADE`）。
-- `forecast_code` (TEXT NOT NULL) - 关联的 Forecast 需求编码（冗余字段）。
-- `push_qty` (INTEGER NOT NULL) - 本次下推执行数量。
-- `status` (INTEGER NOT NULL DEFAULT 1) - 执行单状态：1-已生成, 2-交期确认...
-- `pushed_at` (TEXT) - 下推时间。
-- `pushed_by` (TEXT) - 操作人。
+Cloudflare Pages 的构建产物会生成在 `.svelte-kit/cloudflare`。
 
-#### 3. `production_plan` (生产计划表)
-记录下推生成的生产计划。
-- `id` (INTEGER PRIMARY KEY AUTOINCREMENT) - 自增主键。
-- `plan_code` (TEXT UNIQUE NOT NULL) - 计划编码（如：`PLN-20260608-01`）。
-- `forecast_code` (TEXT NOT NULL) - 关联的 Forecast 需求编码。
-- `execution_code` (TEXT NOT NULL) - 关联的执行订单编码。
-- `plan_qty` (INTEGER NOT NULL) - 计划数量。
-- `status` (TEXT NOT NULL) - 状态（如：`排产中`, `已下发`）。
-- `created_at` (TEXT) - 创建时间。
+## Cloudflare 配置
 
-#### 4. `mes_reporting` (车间生产执行报工表)
-车间执行进度报工记录。
-- `id` (INTEGER PRIMARY KEY AUTOINCREMENT) - 自增主键。
-- `reporting_code` (TEXT UNIQUE NOT NULL) - 报工编码（如：`MES-20260608-01`）。
-- `forecast_code` (TEXT NOT NULL) - 关联的 Forecast 需求编码。
-- `plan_code` (TEXT NOT NULL) - 关联的生产计划编码。
-- `reported_qty` (INTEGER NOT NULL) - 实际报工数量。
-- `status` (TEXT NOT NULL) - 状态（如：`已报工`）。
-- `created_at` (TEXT) - 创建时间。
+项目使用 `@sveltejs/adapter-cloudflare` 和 `wrangler.jsonc`。
 
-#### 5. `wms_outbound` (销售出库表)
-成品销售出库记录。
-- `id` (INTEGER PRIMARY KEY AUTOINCREMENT) - 自增主键。
-- `outbound_code` (TEXT UNIQUE NOT NULL) - 出库单号（如：`WMS-20260608-01`）。
-- `forecast_code` (TEXT NOT NULL) - 关联的 Forecast 需求编码。
-- `delivered_qty` (INTEGER NOT NULL) - 交付数量。
-- `status` (TEXT NOT NULL) - 状态（如：`已交付`）。
-- `created_at` (TEXT) - 创建时间。
+D1 数据库通过 Cloudflare Pages 环境变量绑定，命名模式为 `DB_*`。原 D1 管理器能力支持多个 D1 绑定；ERP 业务流程默认存在一个主要运营数据库。
 
-#### 6. `grid_field_meta`
-系统内部用于存储多维表格设置的配置表。
+可选环境变量：
 
-## Screenshots
+- `SHOW_INTERNAL_TABLES`：在数据库管理页面显示 SQLite/D1 内部表。
+- `OPENAI_API_KEY`、`OPENAI_API_URL`、`OPENAI_MODEL`：用于语义 SQL 查询。
+- `AI`、`CFAI_MODEL`：用于 Cloudflare AI Worker 语义查询。
 
+## 部署
 
-![tables](./images/tables.png)
+构建并部署到 Cloudflare Pages：
 
-![run-query](./images/run-query.png)
+```bash
+pnpm build
+pnpm wrangler pages deploy --project-name d1-manager .svelte-kit/cloudflare
+```
 
-![table-browser](./images/table-browser.png)
+如果本地工作区有未提交改动，Wrangler 可能需要：
 
-![add-record](./images/add-record.png)
+```bash
+pnpm wrangler pages deploy --project-name d1-manager .svelte-kit/cloudflare --commit-dirty=true
+```
 
-![semantic-query](./images/semantic-query.png)
+只有在 Wrangler 返回部署完成，并且线上 Pages URL 返回 HTTP 200 后，才算部署完成。
 
-> Semantic Query uses OpenAI GPT-4.1 Mini to translate natural language queries into SQL.
+## 本地清理
+
+以下路径是本地生成物，可以在清理工作区时删除：
+
+- `node_modules`
+- `.svelte-kit`
+- `.wrangler`
+- `.husky/_`
+- `build`
+- `package`
+- `project.inlang/cache`
+
+这些路径已被 Git 忽略，可通过安装依赖、启动开发服务器、构建或准备 Husky 重新生成。
+
+## 维护注意事项
+
+- 新增或重命名业务模块时，同步维护 `src/lib/erp/modules.ts`、首页和专属模块路由。
+- `migrations` 对真实数据库生效后按追加方式维护，不回改历史迁移。
+- 本仓库优先使用 pnpm，不建议混用 npm lockfile。
+- 当前销售出库和不良跟踪已经接入 ERP 导航，但还需要做 TypeScript 类型清理，才能通过完整检查。
+- 旧截图和旧 D1 Manager 截图文档已删除；除非这些资产会被持续维护，否则 README 不再引用本地图片。

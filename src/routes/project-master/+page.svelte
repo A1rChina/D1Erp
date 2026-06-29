@@ -315,14 +315,7 @@
 	<section class="border-base-300 bg-base-100 border-b">
 		<div class="mx-auto flex max-w-7xl flex-col gap-4 px-6 py-5 lg:flex-row lg:items-end lg:justify-between">
 			<div>
-				<div class="breadcrumbs text-base-content/60 text-sm">
-					<ul>
-						<li><a href="/">ERP 工作台</a></li>
-						<li>基础资料</li>
-						<li>项目资料</li>
-					</ul>
-				</div>
-				<div class="mt-3 flex items-center gap-3">
+				<div class=" flex items-center gap-3">
 					<div class="bg-primary/10 text-primary rounded-lg p-3">
 						<Icon icon="mdi:briefcase-outline" class="text-2xl" />
 					</div>
@@ -347,36 +340,7 @@
 	</section>
 
 	<main class="mx-auto max-w-[1600px] space-y-6 px-6 py-6">
-		<!-- Summary Cards -->
-		<section class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-			<div class="stats border-base-300 bg-base-100 border shadow-sm">
-				<div class="stat py-4">
-					<div class="stat-figure text-base-content/30">
-						<Icon icon="mdi:briefcase-check-outline" class="text-2xl" />
-					</div>
-					<div class="stat-title text-xs font-bold opacity-60">项目总数</div>
-					<div class="stat-value mt-1 text-2xl font-black">{totalProjectsCount}</div>
-				</div>
-			</div>
-			<div class="stats border-base-300 bg-base-100 border shadow-sm">
-				<div class="stat py-4">
-					<div class="stat-figure text-success">
-						<Icon icon="mdi:check-circle-outline" class="text-2xl" />
-					</div>
-					<div class="stat-title text-xs font-bold opacity-60">活跃项目</div>
-					<div class="stat-value mt-1 text-2xl font-black text-success">{activeProjectsCount}</div>
-				</div>
-			</div>
-			<div class="stats border-base-300 bg-base-100 border shadow-sm">
-				<div class="stat py-4">
-					<div class="stat-figure text-primary">
-						<Icon icon="mdi:package-variant-closed" class="text-2xl" />
-					</div>
-					<div class="stat-title text-xs font-bold opacity-60">当前项目产品数</div>
-					<div class="stat-value mt-1 text-2xl font-black text-primary">{totalProductsCount}</div>
-				</div>
-			</div>
-		</section>
+
 
 		<!-- Alert notification -->
 		{#if message}

@@ -1,15 +1,13 @@
 {
 	"name": "d1-manager",
 	"compatibility_date": "2024-09-23",
-	"compatibility_flags": [
-		"nodejs_compat"
-	],
+	"compatibility_flags": ["nodejs_compat"],
 	"pages_build_output_dir": ".svelte-kit/cloudflare",
 	"d1_databases": [
 		{
 			"binding": "DB",
 			"database_name": "d1",
-			"database_id": "f6e12698-9097-490c-afa3-9be993b49c3a"
-		}
-	]
+			"database_id": "f6e12698-9097-490c-afa3-9be993b49c3a",
+		},
+	],
 }

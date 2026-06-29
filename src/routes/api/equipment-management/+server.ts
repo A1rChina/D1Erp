@@ -1,6 +1,6 @@
+import { devEquipments } from "$lib/server/devStore";
 import { json } from "@sveltejs/kit";
 import type { RequestHandler } from "./$types";
-import { devEquipments } from "$lib/server/devStore";
 
 // ========== Types ==========
 type Equipment = {
@@ -64,12 +64,20 @@ export const GET: RequestHandler = async ({ locals, url }) => {
 	// Case 2: SQLite D1 queries
 	try {
 		if (equipmentId) {
-			const eq = await db.prepare("SELECT * FROM equipment WHERE id = ?").bind(equipmentId).first<Equipment>();
+			const eq = await db
+				.prepare("SELECT * FROM equipment WHERE id = ?")
+				.bind(equipmentId)
+				.first<Equipment>();
 			if (!eq) return json({ success: false, error: "设备不存在" }, { status: 404 });
 			return json({ success: true, data: normalizeEquipment(eq) });
 		} else {
-			const listRes = await db.prepare("SELECT * FROM equipment ORDER BY id DESC").all<Equipment>();
-			return json({ success: true, data: (listRes.results || []).map((eq) => normalizeEquipment(eq)) });
+			const listRes = await db
+				.prepare("SELECT * FROM equipment ORDER BY id DESC")
+				.all<Equipment>();
+			return json({
+				success: true,
+				data: (listRes.results || []).map((eq) => normalizeEquipment(eq)),
+			});
 		}
 	} catch (err) {
 		return json({ success: false, error: String(err) }, { status: 500 });
@@ -86,15 +94,33 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 	if (!db) {
 		try {
 			if (action === "create_equipment") {
-				const { asset_code, equipment_no, asset_subclass, equipment_name, brand_model, status, remark } = body;
+				const {
+					asset_code,
+					equipment_no,
+					asset_subclass,
+					equipment_name,
+					brand_model,
+					status,
+					remark,
+				} = body;
 				if (!asset_code || !equipment_no || !equipment_name) {
-					return json({ success: false, error: "设备编码和名称为必填项" }, { status: 400 });
+					return json(
+						{ success: false, error: "设备编码和名称为必填项" },
+						{ status: 400 },
+					);
 				}
-				if (devEquipments.some((e) => (e.asset_code || e.equipment_code) === asset_code || e.equipment_no === equipment_no)) {
+				if (
+					devEquipments.some(
+						(e) =>
+							(e.asset_code || e.equipment_code) === asset_code ||
+							e.equipment_no === equipment_no,
+					)
+				) {
 					return json({ success: false, error: "设备编码已存在" }, { status: 409 });
 				}
 
-				const newId = devEquipments.length > 0 ? Math.max(...devEquipments.map((e) => e.id)) + 1 : 1;
+				const newId =
+					devEquipments.length > 0 ? Math.max(...devEquipments.map((e) => e.id)) + 1 : 1;
 				const now = getBeijingTimestamp();
 				const newEq = {
 					id: newId,
@@ -116,7 +142,16 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 			}
 
 			if (action === "update_equipment") {
-				const { id, asset_code, equipment_no, asset_subclass, equipment_name, brand_model, status, remark } = body;
+				const {
+					id,
+					asset_code,
+					equipment_no,
+					asset_subclass,
+					equipment_name,
+					brand_model,
+					status,
+					remark,
+				} = body;
 				const eq = devEquipments.find((e) => e.id === id);
 				if (!eq) return json({ success: false, error: "设备未找到" }, { status: 404 });
 
@@ -153,56 +188,86 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 	// Case 2: SQLite D1 Execution
 	try {
 		if (action === "create_equipment") {
-			const { asset_code, equipment_no, asset_subclass, equipment_name, brand_model, status, remark } = body;
+			const {
+				asset_code,
+				equipment_no,
+				asset_subclass,
+				equipment_name,
+				brand_model,
+				status,
+				remark,
+			} = body;
 			if (!asset_code || !equipment_no || !equipment_name) {
 				return json({ success: false, error: "设备编码和名称为必填项" }, { status: 400 });
 			}
 
 			const now = getBeijingTimestamp();
-			await db.prepare(`
+			await db
+				.prepare(
+					`
 				INSERT INTO equipment (equipment_code, asset_code, equipment_no, asset_subclass, equipment_name, model, brand_model, capacity, status, remark, created_at, updated_at)
 				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-			`).bind(
-				asset_code,
-				asset_code,
-				equipment_no,
-				asset_subclass || null,
-				equipment_name,
-				brand_model || null,
-				brand_model || null,
-				asset_subclass || null,
-				status !== undefined ? parseInt(status) : 1,
-				remark || null,
-				now,
-				now
-			).run();
+			`,
+				)
+				.bind(
+					asset_code,
+					asset_code,
+					equipment_no,
+					asset_subclass || null,
+					equipment_name,
+					brand_model || null,
+					brand_model || null,
+					asset_subclass || null,
+					status !== undefined ? parseInt(status) : 1,
+					remark || null,
+					now,
+					now,
+				)
+				.run();
 
-			const created = await db.prepare("SELECT * FROM equipment WHERE asset_code = ?").bind(asset_code).first<Equipment>();
+			const created = await db
+				.prepare("SELECT * FROM equipment WHERE asset_code = ?")
+				.bind(asset_code)
+				.first<Equipment>();
 			return json({ success: true, data: created ? normalizeEquipment(created) : null });
 		}
 
 		if (action === "update_equipment") {
-			const { id, asset_code, equipment_no, asset_subclass, equipment_name, brand_model, status, remark } = body;
+			const {
+				id,
+				asset_code,
+				equipment_no,
+				asset_subclass,
+				equipment_name,
+				brand_model,
+				status,
+				remark,
+			} = body;
 			const now = getBeijingTimestamp();
 
-			await db.prepare(`
+			await db
+				.prepare(
+					`
 				UPDATE equipment
 				SET equipment_code = ?, asset_code = ?, equipment_no = ?, asset_subclass = ?, equipment_name = ?, model = ?, brand_model = ?, capacity = ?, status = ?, remark = ?, updated_at = ?
 				WHERE id = ?
-			`).bind(
-				asset_code,
-				asset_code,
-				equipment_no,
-				asset_subclass || null,
-				equipment_name,
-				brand_model || null,
-				brand_model || null,
-				asset_subclass || null,
-				parseInt(status),
-				remark || null,
-				now,
-				id
-			).run();
+			`,
+				)
+				.bind(
+					asset_code,
+					asset_code,
+					equipment_no,
+					asset_subclass || null,
+					equipment_name,
+					brand_model || null,
+					brand_model || null,
+					asset_subclass || null,
+					parseInt(status),
+					remark || null,
+					now,
+					id,
+				)
+				.run();
 
 			return json({ success: true });
 		}

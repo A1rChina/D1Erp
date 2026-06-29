@@ -1,18 +1,22 @@
-import React from "react";
-import DataEditor, { CompactSelection, GridCellKind, drawTextCell } from "@glideapps/glide-data-grid";
+import type { GridColumn } from "$lib/grid/api";
 import type {
 	DrawCellCallback,
 	EditableGridCell,
 	EditListItem,
-	GridCell,
 	GridColumn as GDGColumn,
+	GridCell,
 	GridSelection,
 	HeaderClickedEventArgs,
 	Item,
-	ProvideEditorComponent
+	ProvideEditorComponent,
+} from "@glideapps/glide-data-grid";
+import DataEditor, {
+	CompactSelection,
+	drawTextCell,
+	GridCellKind,
 } from "@glideapps/glide-data-grid";
 import "@glideapps/glide-data-grid/dist/index.css";
-import type { GridColumn } from "$lib/grid/api";
+import React from "react";
 
 const KEYBINDINGS = {
 	acceptOverlayDown: true,
@@ -24,7 +28,7 @@ const KEYBINDINGS = {
 	search: true,
 	selectAll: true,
 	selectColumn: true,
-	selectRow: true
+	selectRow: true,
 } as const;
 
 function ellipsizeText(ctx: CanvasRenderingContext2D, text: string, maxWidth: number) {
@@ -60,7 +64,7 @@ const DropdownEditor: ProvideEditorComponent<GridCell> = (props) => {
 		return options.filter(
 			(opt: any) =>
 				String(opt.label).toLowerCase().includes(query) ||
-				String(opt.value).toLowerCase().includes(query)
+				String(opt.value).toLowerCase().includes(query),
 		);
 	}, [options, search]);
 
@@ -73,10 +77,10 @@ const DropdownEditor: ProvideEditorComponent<GridCell> = (props) => {
 			props.onFinishedEditing({
 				...cell,
 				data: String(opt.value),
-				displayData: opt.label
+				displayData: opt.label,
 			});
 		},
-		[cell, props]
+		[cell, props],
 	);
 
 	const handleKeyDown = (event: React.KeyboardEvent) => {
@@ -98,28 +102,28 @@ const DropdownEditor: ProvideEditorComponent<GridCell> = (props) => {
 
 	return (
 		<div
-			className="bg-base-200 border border-base-300 rounded-lg shadow-lg p-2 min-w-[200px] flex flex-col gap-1 z-50 text-base-content"
+			className="bg-base-200 border-base-300 text-base-content z-50 flex min-w-[200px] flex-col gap-1 rounded-lg border p-2 shadow-lg"
 			onKeyDown={handleKeyDown}
 			style={{ pointerEvents: "auto" }}
 		>
 			<input
 				type="text"
 				placeholder="Search..."
-				className="input input-bordered input-xs w-full mb-1"
+				className="input input-bordered input-xs mb-1 w-full"
 				value={search}
 				onChange={(event) => setSearch(event.target.value)}
 				autoFocus
 			/>
-			<div className="max-h-48 overflow-y-auto flex flex-col gap-0.5">
+			<div className="flex max-h-48 flex-col gap-0.5 overflow-y-auto">
 				{filtered.length === 0 ? (
-					<div className="text-xs opacity-50 p-2 text-center">No options</div>
+					<div className="p-2 text-center text-xs opacity-50">No options</div>
 				) : (
 					filtered.map((opt: any, index: number) => (
 						<button
 							key={String(opt.value)}
 							type="button"
 							onClick={() => finishWith(opt)}
-							className={`btn btn-xs justify-start normal-case text-left w-full rounded border-none ${
+							className={`btn btn-xs w-full justify-start rounded border-none text-left normal-case ${
 								activeIndex === index ? "btn-primary text-white" : "btn-ghost"
 							}`}
 						>
@@ -157,28 +161,28 @@ const GridInner: React.FC<GridProps> = ({
 	onRowsSelect,
 	onHeaderDoubleClick,
 	onBlankCellEdit,
-	onPasteCells
+	onPasteCells,
 }) => {
 	const gdgColumns = React.useMemo<GDGColumn[]>(
 		() =>
 			columns.map((col) => ({
 				title: col.name,
 				width: col.type === "relation" ? 180 : 120,
-				id: col.name
+				id: col.name,
 			})),
-		[columns]
+		[columns],
 	);
 
 	const editableFieldSet = React.useMemo(() => new Set(editableFields), [editableFields]);
 	const [gridSelection, setGridSelection] = React.useState<GridSelection>(() => ({
 		columns: CompactSelection.empty(),
-		rows: CompactSelection.empty()
+		rows: CompactSelection.empty(),
 	}));
 
 	React.useEffect(() => {
 		setGridSelection({
 			columns: CompactSelection.empty(),
-			rows: CompactSelection.empty()
+			rows: CompactSelection.empty(),
 		});
 		onRowsSelect([]);
 	}, [rows, onRowsSelect]);
@@ -190,14 +194,14 @@ const GridInner: React.FC<GridProps> = ({
 				.map((rowIndex) => rows[rowIndex]);
 			onRowsSelect(selectedRows);
 		},
-		[rows, onRowsSelect]
+		[rows, onRowsSelect],
 	);
 
 	const selectSingleRowByIndex = React.useCallback(
 		(rowIndex: number | undefined) => {
 			selectRowsByIndexes(rowIndex === undefined ? [] : [rowIndex]);
 		},
-		[selectRowsByIndexes]
+		[selectRowsByIndexes],
 	);
 
 	const getCellContent = React.useCallback(
@@ -213,7 +217,7 @@ const GridInner: React.FC<GridProps> = ({
 					data: "",
 					displayData: "",
 					allowOverlay: true,
-					readonly: !editable
+					readonly: !editable,
 				};
 			}
 
@@ -231,7 +235,7 @@ const GridInner: React.FC<GridProps> = ({
 						textDark: col.type === "relation" ? "#1d4ed8" : "#064e3b",
 						textMedium: col.type === "relation" ? "#1d4ed8" : "#065f46",
 						accentColor: "#16a34a",
-						accentFg: "#ffffff"
+						accentFg: "#ffffff",
 					};
 				}
 				if (hasPending) return { bgCell: "#fef08a" };
@@ -245,7 +249,7 @@ const GridInner: React.FC<GridProps> = ({
 					allowOverlay: false,
 					readonly: !editable,
 					activationBehaviorOverride,
-					themeOverride: getThemeOverride()
+					themeOverride: getThemeOverride(),
 				};
 			}
 
@@ -257,14 +261,16 @@ const GridInner: React.FC<GridProps> = ({
 					allowOverlay: true,
 					readonly: !editable,
 					activationBehaviorOverride,
-					themeOverride: getThemeOverride()
+					themeOverride: getThemeOverride(),
 				};
 			}
 
 			if (col.type === "relation") {
 				const options = relationOptions[col.relationTable || ""] || [];
 				const option = options.find((opt) => String(opt.value) === String(val));
-				const displayData = option ? option.label : String(val !== null && val !== undefined ? val : "");
+				const displayData = option
+					? option.label
+					: String(val !== null && val !== undefined ? val : "");
 				return {
 					kind: GridCellKind.Text,
 					data: String(val !== null && val !== undefined ? val : ""),
@@ -274,14 +280,16 @@ const GridInner: React.FC<GridProps> = ({
 					activationBehaviorOverride,
 					themeOverride: getThemeOverride() || { textDark: "#2563eb" },
 					columnType: "relation",
-					customOptions: options
+					customOptions: options,
 				} as any;
 			}
 
 			if (col.type === "select" || col.type === "status") {
 				const options = col.options || [];
 				const option = options.find((opt) => String(opt.value) === String(val));
-				const displayData = option ? option.label : String(val !== null && val !== undefined ? val : "");
+				const displayData = option
+					? option.label
+					: String(val !== null && val !== undefined ? val : "");
 				let finalThemeOverride = getThemeOverride();
 
 				if (!finalThemeOverride && col.type === "status") {
@@ -290,7 +298,13 @@ const GridInner: React.FC<GridProps> = ({
 						finalThemeOverride = { bgCell: "#dcfce7", textDark: "#166534" };
 					} else if (s === "doing" || s === "progress" || s === "working") {
 						finalThemeOverride = { bgCell: "#dbeafe", textDark: "#1e40af" };
-					} else if (s === "exception" || s === "error" || s === "fail" || s === "failed" || s === "critical") {
+					} else if (
+						s === "exception" ||
+						s === "error" ||
+						s === "fail" ||
+						s === "failed" ||
+						s === "critical"
+					) {
 						finalThemeOverride = { bgCell: "#fee2e2", textDark: "#991b1b" };
 					} else if (s === "warning" || s === "hold" || s === "frozen") {
 						finalThemeOverride = { bgCell: "#fef9c3", textDark: "#854d0e" };
@@ -308,7 +322,7 @@ const GridInner: React.FC<GridProps> = ({
 					activationBehaviorOverride,
 					themeOverride: finalThemeOverride,
 					columnType: col.type,
-					customOptions: options
+					customOptions: options,
 				} as any;
 			}
 
@@ -320,10 +334,10 @@ const GridInner: React.FC<GridProps> = ({
 				allowOverlay: true,
 				readonly: !editable,
 				activationBehaviorOverride,
-				themeOverride: getThemeOverride()
+				themeOverride: getThemeOverride(),
 			};
 		},
-		[columns, rows, primaryKey, editableFieldSet, pendingChanges, relationOptions]
+		[columns, rows, primaryKey, editableFieldSet, pendingChanges, relationOptions],
 	);
 
 	const commitCellEdit = React.useCallback(
@@ -343,7 +357,7 @@ const GridInner: React.FC<GridProps> = ({
 
 			onCellChange(row[primaryKey], col.name, val);
 		},
-		[columns, rows, primaryKey, editableFieldSet, onCellChange, onBlankCellEdit]
+		[columns, rows, primaryKey, editableFieldSet, onCellChange, onBlankCellEdit],
 	);
 
 	const onCellsEdited = React.useCallback(
@@ -351,12 +365,16 @@ const GridInner: React.FC<GridProps> = ({
 			newValues.forEach(({ location, value }) => commitCellEdit(location, value));
 			return true;
 		},
-		[commitCellEdit]
+		[commitCellEdit],
 	);
 
 	const provideEditor = React.useCallback((cell: GridCell) => {
 		const customCell = cell as any;
-		if (customCell.columnType === "select" || customCell.columnType === "status" || customCell.columnType === "relation") {
+		if (
+			customCell.columnType === "select" ||
+			customCell.columnType === "status" ||
+			customCell.columnType === "relation"
+		) {
 			return DropdownEditor as any;
 		}
 		return undefined;
@@ -367,7 +385,7 @@ const GridInner: React.FC<GridProps> = ({
 			const [, rowIndex] = cell;
 			selectSingleRowByIndex(rowIndex);
 		},
-		[selectSingleRowByIndex]
+		[selectSingleRowByIndex],
 	);
 
 	const onGridSelectionChange = React.useCallback(
@@ -383,13 +401,13 @@ const GridInner: React.FC<GridProps> = ({
 						: [];
 			selectRowsByIndexes(selectedRowIndexes);
 		},
-		[selectRowsByIndexes]
+		[selectRowsByIndexes],
 	);
 
 	const onSelectionCleared = React.useCallback(() => {
 		setGridSelection({
 			columns: CompactSelection.empty(),
-			rows: CompactSelection.empty()
+			rows: CompactSelection.empty(),
 		});
 		onRowsSelect([]);
 	}, [onRowsSelect]);
@@ -401,14 +419,14 @@ const GridInner: React.FC<GridProps> = ({
 				if (col) onHeaderDoubleClick?.(col.name);
 			}
 		},
-		[columns, onHeaderDoubleClick]
+		[columns, onHeaderDoubleClick],
 	);
 
 	const onPaste = React.useCallback(
 		(target: Item, values: readonly (readonly string[])[]) => {
 			return onPasteCells ? onPasteCells(target, values) : true;
 		},
-		[onPasteCells]
+		[onPasteCells],
 	);
 
 	const drawCell = React.useCallback<DrawCellCallback>((args, drawContent) => {
@@ -430,7 +448,10 @@ const GridInner: React.FC<GridProps> = ({
 	}, []);
 
 	return (
-		<div className="h-full w-full border border-base-300 rounded-lg" style={{ position: "relative" }}>
+		<div
+			className="border-base-300 h-full w-full rounded-lg border"
+			style={{ position: "relative" }}
+		>
 			<DataEditor
 				width="100%"
 				height="100%"

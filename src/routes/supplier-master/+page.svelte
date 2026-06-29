@@ -206,14 +206,7 @@
 	<section class="border-base-300 bg-base-100 border-b">
 		<div class="mx-auto flex max-w-7xl flex-col gap-4 px-6 py-5 lg:flex-row lg:items-end lg:justify-between">
 			<div>
-				<div class="breadcrumbs text-base-content/60 text-sm">
-					<ul>
-						<li><a href="/">ERP 工作台</a></li>
-						<li>基础资料</li>
-						<li>供应商档案</li>
-					</ul>
-				</div>
-				<div class="mt-3 flex items-center gap-3">
+				<div class=" flex items-center gap-3">
 					<div class="bg-primary/10 text-primary rounded-lg p-3">
 						<Icon icon="mdi:truck-outline" class="text-2xl" />
 					</div>

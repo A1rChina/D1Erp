@@ -1,6 +1,11 @@
+import {
+	devProjectProducts,
+	devProjects,
+	devToolingProductRelations,
+	devToolings,
+} from "$lib/server/devStore";
 import { json } from "@sveltejs/kit";
 import type { RequestHandler } from "./$types";
-import { devToolings, devToolingProductRelations, devProjectProducts, devProjects } from "$lib/server/devStore";
 
 // ========== Types ==========
 type Tooling = {
@@ -60,7 +65,9 @@ export const GET: RequestHandler = async ({ locals, url }) => {
 			const relations = devToolingProductRelations.filter((r) => r.tooling_id === tid);
 			const linkedProducts = relations.map((r) => {
 				const prod = devProjectProducts.find((p) => p.id === r.product_id);
-				const project = prod ? devProjects.find((proj) => proj.id === prod.project_id) : null;
+				const project = prod
+					? devProjects.find((proj) => proj.id === prod.project_id)
+					: null;
 				return {
 					id: r.product_id,
 					product_name: prod ? prod.product_name : "",
@@ -69,13 +76,18 @@ export const GET: RequestHandler = async ({ locals, url }) => {
 				};
 			});
 
-			return json({ success: true, data: { tooling: { ...tooling, products: linkedProducts }, products: allProducts } });
+			return json({
+				success: true,
+				data: { tooling: { ...tooling, products: linkedProducts }, products: allProducts },
+			});
 		} else {
 			const list = devToolings.map((t) => {
 				const relations = devToolingProductRelations.filter((r) => r.tooling_id === t.id);
 				const linkedProducts = relations.map((r) => {
 					const prod = devProjectProducts.find((p) => p.id === r.product_id);
-					const project = prod ? devProjects.find((proj) => proj.id === prod.project_id) : null;
+					const project = prod
+						? devProjects.find((proj) => proj.id === prod.project_id)
+						: null;
 					return {
 						id: r.product_id,
 						product_name: prod ? prod.product_name : "",
@@ -94,52 +106,71 @@ export const GET: RequestHandler = async ({ locals, url }) => {
 	// Case 2: SQLite D1 queries
 	try {
 		// Fetch all products for select option
-		const productsRes = await db.prepare(`
+		const productsRes = await db
+			.prepare(
+				`
 			SELECT pp.id, pp.product_name, pp.material_code, pm.project_name, pm.customer_name 
 			FROM project_product pp 
 			JOIN project_master pm ON pp.project_id = pm.id 
 			ORDER BY pm.project_name ASC, pp.product_name ASC
-		`).all<any>();
+		`,
+			)
+			.all<any>();
 		const allProducts = productsRes.results || [];
 
 		if (toolingId) {
-			const tooling = await db.prepare("SELECT * FROM tooling WHERE id = ?").bind(toolingId).first<Tooling>();
+			const tooling = await db
+				.prepare("SELECT * FROM tooling WHERE id = ?")
+				.bind(toolingId)
+				.first<Tooling>();
 			if (!tooling) return json({ success: false, error: "工装不存在" }, { status: 404 });
 
-			const linkedProductsRes = await db.prepare(`
+			const linkedProductsRes = await db
+				.prepare(
+					`
 				SELECT r.product_id as id, pp.product_name, pp.material_code, pm.project_name
 				FROM tooling_product_relation r
 				JOIN project_product pp ON r.product_id = pp.id
 				JOIN project_master pm ON pp.project_id = pm.id
 				WHERE r.tooling_id = ?
-			`).bind(toolingId).all<any>();
+			`,
+				)
+				.bind(toolingId)
+				.all<any>();
 
 			return json({
 				success: true,
 				data: {
 					tooling: { ...tooling, products: linkedProductsRes.results || [] },
-					products: allProducts
-				}
+					products: allProducts,
+				},
 			});
 		} else {
-			const toolingsRes = await db.prepare("SELECT * FROM tooling ORDER BY id DESC").all<Tooling>();
+			const toolingsRes = await db
+				.prepare("SELECT * FROM tooling ORDER BY id DESC")
+				.all<Tooling>();
 			const toolings = toolingsRes.results || [];
 
 			// Attach products to each tooling
 			for (const t of toolings) {
-				const linkedProductsRes = await db.prepare(`
+				const linkedProductsRes = await db
+					.prepare(
+						`
 					SELECT r.product_id as id, pp.product_name, pp.material_code, pm.project_name
 					FROM tooling_product_relation r
 					JOIN project_product pp ON r.product_id = pp.id
 					JOIN project_master pm ON pp.project_id = pm.id
 					WHERE r.tooling_id = ?
-				`).bind(t.id).all<any>();
+				`,
+					)
+					.bind(t.id)
+					.all<any>();
 				t.products = linkedProductsRes.results || [];
 			}
 
 			return json({
 				success: true,
-				data: { toolings, products: allProducts }
+				data: { toolings, products: allProducts },
 			});
 		}
 	} catch (err) {
@@ -157,15 +188,20 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 	if (!db) {
 		try {
 			if (action === "create_tooling") {
-				const { tooling_code, tooling_name, status, takt_minutes, remark, product_ids } = body;
+				const { tooling_code, tooling_name, status, takt_minutes, remark, product_ids } =
+					body;
 				if (!tooling_code || !tooling_name) {
-					return json({ success: false, error: "工装编码和名称为必填项" }, { status: 400 });
+					return json(
+						{ success: false, error: "工装编码和名称为必填项" },
+						{ status: 400 },
+					);
 				}
 				if (devToolings.some((t) => t.tooling_code === tooling_code)) {
 					return json({ success: false, error: "工装编码已存在" }, { status: 409 });
 				}
 
-				const newId = devToolings.length > 0 ? Math.max(...devToolings.map((t) => t.id)) + 1 : 1;
+				const newId =
+					devToolings.length > 0 ? Math.max(...devToolings.map((t) => t.id)) + 1 : 1;
 				const now = getBeijingTimestamp();
 				const newTooling = {
 					id: newId,
@@ -188,7 +224,7 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 							id: devToolingProductRelations.length + 1,
 							tooling_id: newId,
 							product_id: parseInt(pid),
-							created_at: now
+							created_at: now,
 						});
 					}
 				}
@@ -221,7 +257,7 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 							id: devToolingProductRelations.length + 1,
 							tooling_id: id,
 							product_id: parseInt(pid),
-							created_at: now
+							created_at: now,
 						});
 					}
 				}
@@ -258,23 +294,31 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 
 			// Insert tooling
 			const now = getBeijingTimestamp();
-			const insertRes = await db.prepare(`
+			const insertRes = await db
+				.prepare(
+					`
 				INSERT INTO tooling (tooling_code, tooling_name, status, life_limit, current_runs, takt_minutes, remark, created_at, updated_at)
 				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-			`).bind(
-				tooling_code, 
-				tooling_name, 
-				status !== undefined ? parseInt(status) : 1, 
-				0,
-				0,
-				parseNumber(takt_minutes),
-				remark || null,
-				now,
-				now
-			).run();
+			`,
+				)
+				.bind(
+					tooling_code,
+					tooling_name,
+					status !== undefined ? parseInt(status) : 1,
+					0,
+					0,
+					parseNumber(takt_minutes),
+					remark || null,
+					now,
+					now,
+				)
+				.run();
 
 			// Find the inserted id
-			const created = await db.prepare("SELECT * FROM tooling WHERE tooling_code = ?").bind(tooling_code).first<Tooling>();
+			const created = await db
+				.prepare("SELECT * FROM tooling WHERE tooling_code = ?")
+				.bind(tooling_code)
+				.first<Tooling>();
 			if (!created) {
 				return json({ success: false, error: "创建工装失败" }, { status: 500 });
 			}
@@ -282,10 +326,15 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 			// Insert product relations
 			if (product_ids && Array.isArray(product_ids)) {
 				for (const pid of product_ids) {
-					await db.prepare(`
+					await db
+						.prepare(
+							`
 						INSERT INTO tooling_product_relation (tooling_id, product_id, created_at)
 						VALUES (?, ?, ?)
-					`).bind(created.id, parseInt(pid), now).run();
+					`,
+						)
+						.bind(created.id, parseInt(pid), now)
+						.run();
 				}
 			}
 
@@ -296,31 +345,44 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 			const { id, tooling_name, status, takt_minutes, remark, product_ids } = body;
 			const now = getBeijingTimestamp();
 
-			await db.prepare(`
+			await db
+				.prepare(
+					`
 				UPDATE tooling
 				SET tooling_name = ?, status = ?, life_limit = ?, current_runs = ?, takt_minutes = ?, remark = ?, updated_at = ?
 				WHERE id = ?
-			`).bind(
-				tooling_name,
-				parseInt(status),
-				0,
-				0,
-				parseNumber(takt_minutes),
-				remark || null,
-				now,
-				id
-			).run();
+			`,
+				)
+				.bind(
+					tooling_name,
+					parseInt(status),
+					0,
+					0,
+					parseNumber(takt_minutes),
+					remark || null,
+					now,
+					id,
+				)
+				.run();
 
 			// Delete old relations
-			await db.prepare("DELETE FROM tooling_product_relation WHERE tooling_id = ?").bind(id).run();
+			await db
+				.prepare("DELETE FROM tooling_product_relation WHERE tooling_id = ?")
+				.bind(id)
+				.run();
 
 			// Insert new relations
 			if (product_ids && Array.isArray(product_ids)) {
 				for (const pid of product_ids) {
-					await db.prepare(`
+					await db
+						.prepare(
+							`
 						INSERT INTO tooling_product_relation (tooling_id, product_id, created_at)
 						VALUES (?, ?, ?)
-					`).bind(id, parseInt(pid), now).run();
+					`,
+						)
+						.bind(id, parseInt(pid), now)
+						.run();
 				}
 			}
 

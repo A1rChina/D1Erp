@@ -1,4 +1,4 @@
-export type ErpSectionKey = "demand" | "master" | "warehouse" | "execution" | "exception" | "data";
+export type ErpSectionKey = "demand" | "master" | "warehouse" | "execution" | "data";
 
 export type ErpModule = {
 	title: string;
@@ -150,7 +150,7 @@ export const erpSections: ErpSection[] = [
 				section: "execution",
 				description: "跟踪销售出库、发货批次和交付状态。",
 				icon: "mdi:package-variant-closed",
-				status: "框架已建",
+				status: "已建",
 			},
 			{
 				title: "生产报工",
@@ -174,39 +174,7 @@ export const erpSections: ErpSection[] = [
 				section: "execution",
 				description: "跟踪质量不良、处置结果和复发风险。",
 				icon: "mdi:clipboard-alert-outline",
-				status: "框架已建",
-			},
-		],
-	},
-	{
-		key: "exception",
-		title: "异常中心",
-		description: "统一登记、处理和关闭业务异常。",
-		icon: "mdi:alert-decagram-outline",
-		modules: [
-			{
-				title: "异常登记",
-				slug: "exception-registration",
-				section: "exception",
-				description: "登记需求、物料、设备、质量和交付异常。",
-				icon: "mdi:alert-plus-outline",
-				status: "框架已建",
-			},
-			{
-				title: "异常处理",
-				slug: "exception-handling",
-				section: "exception",
-				description: "跟踪责任人、处理措施和处理进度。",
-				icon: "mdi:progress-wrench",
-				status: "框架已建",
-			},
-			{
-				title: "异常关闭",
-				slug: "exception-closure",
-				section: "exception",
-				description: "复核处理结果，沉淀异常关闭记录。",
-				icon: "mdi:check-decagram-outline",
-				status: "框架已建",
+				status: "已建",
 			},
 		],
 	},

@@ -1,6 +1,6 @@
+import { devProjectProducts, devProjects } from "$lib/server/devStore";
 import { json } from "@sveltejs/kit";
 import type { RequestHandler } from "./$types";
-import { devProjects, devProjectProducts } from "$lib/server/devStore";
 
 // ========== Types ==========
 type ProjectMaster = {
@@ -42,7 +42,9 @@ export const GET: RequestHandler = async ({ locals, url }) => {
 			return json({ success: true, data: { project, products } });
 		} else {
 			const list = devProjects.map((p) => {
-				const product_count = devProjectProducts.filter((pr) => pr.project_id === p.id).length;
+				const product_count = devProjectProducts.filter(
+					(pr) => pr.project_id === p.id,
+				).length;
 				return { ...p, product_count };
 			});
 			// Sort newest first
@@ -71,7 +73,7 @@ export const GET: RequestHandler = async ({ locals, url }) => {
 				.prepare(
 					`SELECT pm.*, 
 					 (SELECT COUNT(*) FROM project_product WHERE project_id = pm.id) AS product_count
-					 FROM project_master pm ORDER BY pm.id DESC`
+					 FROM project_master pm ORDER BY pm.id DESC`,
 				)
 				.all<ProjectMaster & { product_count: number }>();
 
@@ -100,14 +102,21 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 				};
 
 				if (!project_code || !project_name || !customer_name) {
-					return json({ success: false, error: "项目编码、项目名称和客户名称为必填项" }, { status: 400 });
+					return json(
+						{ success: false, error: "项目编码、项目名称和客户名称为必填项" },
+						{ status: 400 },
+					);
 				}
 
 				if (devProjects.some((p) => p.project_code === project_code)) {
-					return json({ success: false, error: "项目编码已存在，请使用不同的编码" }, { status: 409 });
+					return json(
+						{ success: false, error: "项目编码已存在，请使用不同的编码" },
+						{ status: 409 },
+					);
 				}
 
-				const newId = devProjects.length > 0 ? Math.max(...devProjects.map((p) => p.id)) + 1 : 1;
+				const newId =
+					devProjects.length > 0 ? Math.max(...devProjects.map((p) => p.id)) + 1 : 1;
 				const newProj = {
 					id: newId,
 					project_code,
@@ -116,7 +125,7 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 					status: 1,
 					remark: remark || null,
 					created_at: new Date().toISOString().slice(0, 19).replace("T", " "),
-					updated_at: new Date().toISOString().slice(0, 19).replace("T", " ")
+					updated_at: new Date().toISOString().slice(0, 19).replace("T", " "),
 				};
 				devProjects.push(newProj);
 				return json({ success: true, data: newProj });
@@ -154,20 +163,27 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 			}
 
 			if (action === "add_product") {
-				const { project_id, product_name, material_code, unit_usage, unit, remark } = body as {
-					project_id: number;
-					product_name: string;
-					material_code: string;
-					unit_usage: number;
-					unit?: string;
-					remark?: string;
-				};
+				const { project_id, product_name, material_code, unit_usage, unit, remark } =
+					body as {
+						project_id: number;
+						product_name: string;
+						material_code: string;
+						unit_usage: number;
+						unit?: string;
+						remark?: string;
+					};
 
 				if (!project_id || !product_name || !material_code || unit_usage == null) {
-					return json({ success: false, error: "产品名称、物料编码、单车用量为必填项" }, { status: 400 });
+					return json(
+						{ success: false, error: "产品名称、物料编码、单车用量为必填项" },
+						{ status: 400 },
+					);
 				}
 
-				const newId = devProjectProducts.length > 0 ? Math.max(...devProjectProducts.map((p) => p.id)) + 1 : 1001;
+				const newId =
+					devProjectProducts.length > 0
+						? Math.max(...devProjectProducts.map((p) => p.id)) + 1
+						: 1001;
 				devProjectProducts.push({
 					id: newId,
 					project_id,
@@ -176,7 +192,7 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 					unit_usage: parseFloat(unit_usage as any),
 					unit: unit || "件",
 					remark: remark || null,
-					created_at: new Date().toISOString().slice(0, 19).replace("T", " ")
+					created_at: new Date().toISOString().slice(0, 19).replace("T", " "),
 				});
 				return json({ success: true });
 			}
@@ -229,13 +245,16 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 			};
 
 			if (!project_code || !project_name || !customer_name) {
-				return json({ success: false, error: "项目编码、项目名称和客户名称为必填项" }, { status: 400 });
+				return json(
+					{ success: false, error: "项目编码、项目名称和客户名称为必填项" },
+					{ status: 400 },
+				);
 			}
 
 			await db
 				.prepare(
 					`INSERT INTO project_master (project_code, project_name, customer_name, remark)
-					 VALUES (?, ?, ?, ?)`
+					 VALUES (?, ?, ?, ?)`,
 				)
 				.bind(project_code, project_name, customer_name, remark || null)
 				.run();
@@ -261,7 +280,7 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 				.prepare(
 					`UPDATE project_master 
 					 SET project_name = ?, customer_name = ?, status = ?, remark = ?, updated_at = CURRENT_TIMESTAMP
-					 WHERE id = ?`
+					 WHERE id = ?`,
 				)
 				.bind(project_name, customer_name, status, remark || null, id)
 				.run();
@@ -272,7 +291,9 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 		if (action === "archive_project") {
 			const { id } = body as { id: number };
 			await db
-				.prepare("UPDATE project_master SET status = 2, updated_at = CURRENT_TIMESTAMP WHERE id = ?")
+				.prepare(
+					"UPDATE project_master SET status = 2, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+				)
 				.bind(id)
 				.run();
 			return json({ success: true });
@@ -289,15 +310,25 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 			};
 
 			if (!project_id || !product_name || !material_code || unit_usage == null) {
-				return json({ success: false, error: "产品名称、物料编码、单车用量为必填项" }, { status: 400 });
+				return json(
+					{ success: false, error: "产品名称、物料编码、单车用量为必填项" },
+					{ status: 400 },
+				);
 			}
 
 			await db
 				.prepare(
 					`INSERT INTO project_product (project_id, product_name, material_code, unit_usage, unit, remark)
-					 VALUES (?, ?, ?, ?, ?, ?)`
+					 VALUES (?, ?, ?, ?, ?, ?)`,
 				)
-				.bind(project_id, product_name, material_code, unit_usage, unit || "件", remark || null)
+				.bind(
+					project_id,
+					product_name,
+					material_code,
+					unit_usage,
+					unit || "件",
+					remark || null,
+				)
 				.run();
 
 			return json({ success: true });
@@ -317,7 +348,7 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 				.prepare(
 					`UPDATE project_product 
 					 SET product_name = ?, material_code = ?, unit_usage = ?, unit = ?, remark = ?, updated_at = CURRENT_TIMESTAMP
-					 WHERE id = ?`
+					 WHERE id = ?`,
 				)
 				.bind(product_name, material_code, unit_usage, unit || "件", remark || null, id)
 				.run();
@@ -335,7 +366,10 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 	} catch (err) {
 		const msg = String(err);
 		if (msg.includes("UNIQUE constraint")) {
-			return json({ success: false, error: "项目编码已存在，请使用不同的编码" }, { status: 409 });
+			return json(
+				{ success: false, error: "项目编码已存在，请使用不同的编码" },
+				{ status: 409 },
+			);
 		}
 		return json({ success: false, error: msg }, { status: 500 });
 	}

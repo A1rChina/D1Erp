@@ -1,6 +1,6 @@
+import { getDB, validateColumns, validateTable } from "$lib/grid/db";
 import { error, json } from "@sveltejs/kit";
 import type { RequestHandler } from "./$types";
-import { getDB, validateTable, validateColumns } from "$lib/grid/db";
 
 export const GET: RequestHandler = async ({ locals, url }) => {
 	const db = getDB(locals, url);
@@ -27,9 +27,13 @@ export const GET: RequestHandler = async ({ locals, url }) => {
 
 	// 3. 执行查询并返回
 	// 由于字段名和表名已通过白名单校验，直接拼入 SELECT 结构是完全安全的
-	const result = await db.prepare(`
+	const result = await db
+		.prepare(
+			`
 		SELECT \`${valueField}\` AS value, \`${labelField}\` AS label FROM \`${tableName}\`
-	`).all<{ value: any; label: any }>();
+	`,
+		)
+		.all<{ value: any; label: any }>();
 
 	const options = result.results || [];
 

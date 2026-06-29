@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { page } from "$app/stores";
 	import Icon from "@iconify/svelte";
 	import { onMount } from "svelte";
 
@@ -11,7 +12,7 @@
 		required_qty: number;
 		inbound_qty: number;
 		estimated_arrival: string; // YYYY-MM-DD
-		status: string; // 待催办, 在途, 已到货
+		status: string; // 待催办, 在途, 部分到货, 已到货
 		project_name?: string;
 		customer_name?: string;
 	};
@@ -59,9 +60,9 @@
 	let inboundOperator = "仓管员";
 
 	// ========== Computed ==========
-	$: totalPending = allMaterials.filter((m) => m.status !== "已到货").length;
+	$: totalPending = allMaterials.filter((m) => getRemainingQty(m) > 0).length;
 	$: totalInTransit = allMaterials.filter((m) => m.status === "在途").length;
-	$: totalArrived = allMaterials.filter((m) => m.status === "已到货").length;
+	$: totalArrived = allMaterials.filter((m) => getRemainingQty(m) <= 0).length;
 	$: totalMaterials = allMaterials.length;
 
 	// Filter materials by search across multiple fields
@@ -78,6 +79,11 @@
 	onMount(async () => {
 		buildCalendar();
 		await fetchAllData();
+		const urlSearch = $page.url.searchParams.get("search");
+		if (urlSearch) {
+			search = urlSearch;
+			viewMode = "list";
+		}
 	});
 
 	function buildCalendar() {
@@ -127,10 +133,10 @@
 			if (dayIdx !== -1) {
 				calendarDays[dayIdx].arrivals.push(mat);
 				calendarDays[dayIdx].totalQty += mat.required_qty;
-				if (mat.status === "已到货") {
+				if (getRemainingQty(mat) <= 0) {
 					calendarDays[dayIdx].arrivedQty += mat.inbound_qty;
 				} else {
-					calendarDays[dayIdx].pendingQty += mat.required_qty - mat.inbound_qty;
+					calendarDays[dayIdx].pendingQty += getRemainingQty(mat);
 				}
 			}
 		});
@@ -180,13 +186,27 @@
 	}
 
 	function openInboundModal(material: MaterialArrival) {
+		const remainingQty = getRemainingQty(material);
+		if (remainingQty <= 0) {
+			showMessage("该物料已收齐，无需继续入库。", "info");
+			return;
+		}
 		inboundMaterial = material;
-		inboundFormQty = Math.max(1, material.required_qty - material.inbound_qty);
+		inboundFormQty = remainingQty;
 		isInboundModalOpen = true;
 	}
 
 	async function submitInbound() {
 		if (!inboundMaterial) return;
+		const remainingQty = getRemainingQty(inboundMaterial);
+		if (!inboundFormQty || inboundFormQty <= 0) {
+			showMessage("请填写本次接收数量。", "error");
+			return;
+		}
+		if (inboundFormQty > remainingQty) {
+			showMessage(`本次接收数量不能超过未清数量 ${remainingQty}。`, "error");
+			return;
+		}
 		try {
 			const res = await fetch("/api/customer-orders/inbound", {
 				method: "POST",
@@ -260,14 +280,18 @@
 
 	function getStatusBadgeClass(status: string) {
 		if (status === "已到货") return "badge-success";
-		if (status === "在途") return "badge-warning";
+		if (status === "在途" || status === "部分到货") return "badge-warning";
 		return "badge-ghost";
 	}
 
 	function getStatusIcon(status: string) {
 		if (status === "已到货") return "mdi:check-circle";
-		if (status === "在途") return "mdi:truck-delivery-outline";
+		if (status === "在途" || status === "部分到货") return "mdi:truck-delivery-outline";
 		return "mdi:clock-outline";
+	}
+
+	function getRemainingQty(material: MaterialArrival) {
+		return Math.max(0, Number(material.required_qty || 0) - Number(material.inbound_qty || 0));
 	}
 
 	// Today's date as YYYY-MM-DD
@@ -283,14 +307,7 @@
 	<section class="border-base-300 bg-base-100 border-b">
 		<div class="mx-auto flex max-w-7xl flex-col gap-4 px-6 py-5 lg:flex-row lg:items-end lg:justify-between">
 			<div>
-				<div class="breadcrumbs text-base-content/60 text-sm">
-					<ul>
-						<li><a href="/">ERP 工作台</a></li>
-						<li>仓库中心</li>
-						<li>收货日历</li>
-					</ul>
-				</div>
-				<div class="mt-3 flex items-center gap-3">
+				<div class=" flex items-center gap-3">
 					<div class="bg-primary/10 text-primary rounded-lg p-3">
 						<Icon icon="mdi:calendar-check" class="text-2xl" />
 					</div>
@@ -510,8 +527,8 @@
 													{mat.project_name || mat.execution_code} · {mat.customer_name || ""}
 												</div>
 											</div>
-											<span class="badge badge-xs font-semibold {getStatusBadgeClass(mat.status)} shrink-0">
-												{mat.status}
+											<span class="badge badge-xs font-semibold {getStatusBadgeClass(getRemainingQty(mat) <= 0 ? '已到货' : mat.status)} shrink-0">
+												{getRemainingQty(mat) <= 0 ? '已到货' : mat.status === '已到货' ? '待确认' : mat.status}
 											</span>
 										</div>
 
@@ -527,12 +544,12 @@
 											</div>
 											<div>
 												<div class="text-base-content/50">待收</div>
-												<div class="font-bold text-xs text-warning">{Math.max(0, mat.required_qty - mat.inbound_qty)}</div>
+												<div class="font-bold text-xs text-warning">{getRemainingQty(mat)}</div>
 											</div>
 										</div>
 
 										<!-- Actions -->
-										{#if mat.status !== "已到货"}
+										{#if getRemainingQty(mat) > 0}
 											<div class="flex items-center gap-2">
 												<button
 													class="btn btn-primary btn-xs flex-1"
@@ -601,8 +618,8 @@
 									</div>
 									<div class="flex items-center gap-2 ml-2">
 										<span class="text-xs font-bold">{mat.required_qty}件</span>
-										<span class="badge badge-xs {getStatusBadgeClass(mat.status)}">{mat.status}</span>
-										{#if mat.status !== "已到货"}
+										<span class="badge badge-xs {getStatusBadgeClass(getRemainingQty(mat) <= 0 ? '已到货' : mat.status)}">{getRemainingQty(mat) <= 0 ? '已到货' : mat.status}</span>
+										{#if getRemainingQty(mat) > 0}
 											<button class="btn btn-primary btn-xs btn-square" on:click={() => openInboundModal(mat)} title="入库">
 												<Icon icon="mdi:warehouse" class="text-xs" />
 											</button>
@@ -697,14 +714,14 @@
 												type="date"
 												class="input input-bordered input-xs text-xs w-32 text-center"
 												value={mat.estimated_arrival || ""}
-												disabled={mat.status === "已到货"}
+												disabled={getRemainingQty(mat) <= 0}
 												on:change={(e) => updateArrivalDate(mat, (e.target as HTMLInputElement).value)}
 											/>
 										</td>
 										<td class="text-right font-bold text-xs">{mat.required_qty}</td>
 										<td class="text-right font-bold text-xs text-success">{mat.inbound_qty}</td>
 										<td class="text-center">
-											{#if mat.status !== "已到货"}
+											{#if getRemainingQty(mat) > 0}
 												<select
 													class="select select-bordered select-xs text-xs w-24"
 													value={mat.status}
@@ -712,13 +729,15 @@
 												>
 													<option value="待催办">待催办</option>
 													<option value="在途">在途</option>
+													<option value="部分到货" disabled>部分到货</option>
+													<option value="已到货" disabled>已到货</option>
 												</select>
 											{:else}
 												<span class="badge badge-success badge-xs font-semibold">已到货</span>
 											{/if}
 										</td>
 										<td class="text-center">
-											{#if mat.status !== "已到货"}
+											{#if getRemainingQty(mat) > 0}
 												<button
 													class="btn btn-primary btn-xs"
 													on:click={() => openInboundModal(mat)}
@@ -774,7 +793,7 @@
 						</div>
 						<div>
 							<div class="text-base-content/50">未清数</div>
-							<div class="font-bold text-warning">{Math.max(0, inboundMaterial.required_qty - inboundMaterial.inbound_qty)}</div>
+							<div class="font-bold text-warning">{getRemainingQty(inboundMaterial)}</div>
 						</div>
 					</div>
 				</div>
@@ -788,7 +807,7 @@
 							id="wh-inbound-qty"
 							type="number"
 							min="1"
-							max={inboundMaterial.required_qty - inboundMaterial.inbound_qty}
+							max={getRemainingQty(inboundMaterial)}
 							class="input input-bordered input-sm font-bold text-success"
 							bind:value={inboundFormQty}
 						/>
@@ -809,7 +828,7 @@
 
 			<div class="modal-action">
 				<button class="btn btn-sm btn-ghost" on:click={() => (isInboundModalOpen = false)}>取消</button>
-				<button class="btn btn-sm btn-primary" on:click={submitInbound}>
+				<button class="btn btn-sm btn-primary" disabled={inboundFormQty <= 0 || inboundFormQty > getRemainingQty(inboundMaterial)} on:click={submitInbound}>
 					<Icon icon="mdi:check" class="text-sm" />
 					确认入库
 				</button>

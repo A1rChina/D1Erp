@@ -23,6 +23,20 @@
 
 	type ForecastDemandForm = Omit<ForecastDemand, "code" | "pushes" | "manuallyClosed">;
 
+	type ProjectCustomerGroup = {
+		key: string;
+		project: string;
+		customer: string;
+		demands: ForecastDemand[];
+		demandCount: number;
+		totalEstimate: number;
+		totalPushed: number;
+		totalRemaining: number;
+		openCount: number;
+		closedCount: number;
+		status: "待下推" | "推进中" | "全部结案";
+	};
+
 	const storageKey = "d1-manager.forecast-demand.v2";
 	const legacyStorageKey = "d1-manager.forecast-demand.v1";
 	const currentYearWeek = getCurrentYearWeek();
@@ -43,6 +57,7 @@
 	let selectedCodes: string[] = [];
 	let bulkPushQuantity = 1;
 	let search = "";
+	let selectedProjectGroupKey = "all";
 	let editingCode = "";
 	let isFormDrawerOpen = false;
 	let message = "";
@@ -123,7 +138,7 @@
 	}
 
 	$: normalizedSearch = search.trim().toLowerCase();
-	$: filteredDemands = normalizedSearch
+	$: searchMatchedDemands = normalizedSearch
 		? demands.filter((demand) =>
 				[
 					demand.code,
@@ -141,10 +156,26 @@
 					.includes(normalizedSearch),
 			)
 		: demands;
+	$: projectCustomerGroups = buildProjectCustomerGroups(searchMatchedDemands);
+	$: if (
+		selectedProjectGroupKey !== "all" &&
+		!projectCustomerGroups.some((group) => group.key === selectedProjectGroupKey)
+	) {
+		selectedProjectGroupKey = "all";
+	}
+	$: activeProjectGroup =
+		selectedProjectGroupKey === "all"
+			? null
+			: (projectCustomerGroups.find((group) => group.key === selectedProjectGroupKey) ?? null);
+	$: filteredDemands = activeProjectGroup ? activeProjectGroup.demands : searchMatchedDemands;
+	$: totalProjectGroups = projectCustomerGroups.length;
+	$: closedProjectGroups = projectCustomerGroups.filter((group) => group.openCount === 0).length;
+	$: activeGroupLabel = activeProjectGroup
+		? `${activeProjectGroup.project} / ${activeProjectGroup.customer}`
+		: "全部项目客户";
 	$: totalEstimate = filteredDemands.reduce((sum, demand) => sum + demand.quantity, 0);
 	$: totalPushed = filteredDemands.reduce((sum, demand) => sum + getPushedQuantity(demand), 0);
 	$: totalRemaining = filteredDemands.reduce((sum, demand) => sum + getRemainingQuantity(demand), 0);
-	$: closedCount = filteredDemands.filter(isDemandClosed).length;
 	$: selectedDemands = demands.filter((demand) => selectedCodes.includes(demand.code));
 	$: selectedOpenDemands = selectedDemands.filter((demand) => !isDemandClosed(demand));
 	$: selectedCount = selectedDemands.length;
@@ -639,6 +670,7 @@
 				pushDrafts = {};
 				clearSelection();
 				cancelEdit();
+				selectedProjectGroupKey = "all";
 				search = "";
 				message = "所有系统预置数据已成功清空。";
 				await refreshDemands();
@@ -683,6 +715,84 @@
 		return "需求池";
 	}
 
+	function normalizeGroupText(value: string, fallback: string) {
+		const normalized = value.trim();
+		return normalized || fallback;
+	}
+
+	function getProjectCustomerKey(project: string, customer: string) {
+		return JSON.stringify([project, customer]);
+	}
+
+	function buildProjectCustomerGroups(source: ForecastDemand[]) {
+		const groups = new Map<string, ProjectCustomerGroup>();
+
+		for (const demand of source) {
+			const project = normalizeGroupText(demand.project, "未归属项目");
+			const customer = normalizeGroupText(demand.customer, "未指定客户");
+			const key = getProjectCustomerKey(project, customer);
+			const group = groups.get(key);
+
+			if (group) {
+				group.demands.push(demand);
+			} else {
+				groups.set(key, {
+					key,
+					project,
+					customer,
+					demands: [demand],
+					demandCount: 0,
+					totalEstimate: 0,
+					totalPushed: 0,
+					totalRemaining: 0,
+					openCount: 0,
+					closedCount: 0,
+					status: "待下推",
+				});
+			}
+		}
+
+		return Array.from(groups.values())
+			.map((group) => {
+				const demandCount = group.demands.length;
+				const totalEstimate = group.demands.reduce((sum, demand) => sum + demand.quantity, 0);
+				const totalPushed = group.demands.reduce((sum, demand) => sum + getPushedQuantity(demand), 0);
+				const totalRemaining = group.demands.reduce((sum, demand) => sum + getRemainingQuantity(demand), 0);
+				const closedCount = group.demands.filter(isDemandClosed).length;
+				const openCount = demandCount - closedCount;
+				const status: ProjectCustomerGroup["status"] =
+					openCount === 0 ? "全部结案" : totalPushed > 0 ? "推进中" : "待下推";
+
+				return {
+					...group,
+					demandCount,
+					totalEstimate,
+					totalPushed,
+					totalRemaining,
+					openCount,
+					closedCount,
+					status,
+				};
+			})
+			.sort(
+				(a, b) =>
+					b.totalRemaining - a.totalRemaining ||
+					b.demandCount - a.demandCount ||
+					a.project.localeCompare(b.project, "zh-CN") ||
+					a.customer.localeCompare(b.customer, "zh-CN"),
+			);
+	}
+
+	function getGroupCompletionRate(group: ProjectCustomerGroup) {
+		if (group.demandCount === 0) return 0;
+		return Math.round((group.closedCount / group.demandCount) * 100);
+	}
+
+	function selectProjectCustomerGroup(key: string) {
+		selectedProjectGroupKey = key;
+		clearSelection();
+	}
+
 	function currentDate() {
 		return new Date().toISOString().slice(0, 10);
 	}
@@ -706,12 +816,6 @@
 	<section class="border-base-300 bg-base-100 border-b">
 		<div class="mx-auto flex max-w-7xl flex-col gap-4 px-6 py-5 lg:flex-row lg:items-end lg:justify-between">
 			<div>
-				<div class="breadcrumbs text-base-content/60 text-sm">
-					<ul>
-						<li><a href="/">ERP 工作台</a></li>
-						<li>Forecast 需求池</li>
-					</ul>
-				</div>
 				<h1 class="mt-2 text-3xl font-black tracking-normal">Forecast 需求池</h1>
 			</div>
 
@@ -735,7 +839,16 @@
 	</section>
 
 	<main class="mx-auto max-w-[1600px] space-y-6 px-6 py-6">
-		<section class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+		<section class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-5">
+			<div class="stats border-base-300 bg-base-100 border shadow-sm">
+				<div class="stat py-4">
+					<div class="stat-figure text-info">
+						<Icon icon="mdi:account-group-outline" class="text-2xl" />
+					</div>
+					<div class="stat-title text-xs font-bold opacity-60">项目客户组</div>
+					<div class="stat-value mt-1 text-2xl font-black text-info">{totalProjectGroups}</div>
+				</div>
+			</div>
 			<div class="stats border-base-300 bg-base-100 border shadow-sm">
 				<div class="stat py-4">
 					<div class="stat-figure text-base-content/30">
@@ -768,8 +881,8 @@
 					<div class="stat-figure text-success">
 						<Icon icon="mdi:check-circle-outline" class="text-2xl" />
 					</div>
-					<div class="stat-title text-xs font-bold opacity-60">已结案项目</div>
-					<div class="stat-value mt-1 text-2xl font-black text-success">{closedCount}</div>
+					<div class="stat-title text-xs font-bold opacity-60">已结案组</div>
+					<div class="stat-value mt-1 text-2xl font-black text-success">{closedProjectGroups}</div>
 				</div>
 			</div>
 		</section>
@@ -956,61 +1069,73 @@
 						{/if}
 					</form>
 				{:else}
-					<form class="grid gap-3 p-4" on:submit|preventDefault={submitDemand}>
-						<div class="grid grid-cols-2 gap-3">
-							<label class="form-control">
-								<div class="label py-1">
-									<span class="label-text text-xs font-semibold">项目名称</span>
-								</div>
-								<input class="input input-bordered input-sm" type="text" bind:value={form.project} required />
-							</label>
+					<form class="grid gap-4 p-4" on:submit|preventDefault={submitDemand}>
+						<div class="rounded-lg border border-base-300 bg-base-100 p-3">
+							<div class="mb-3 flex items-center gap-2 border-b border-base-200 pb-2">
+								<Icon icon="mdi:file-document-edit-outline" class="text-primary text-base" />
+								<span class="text-xs font-bold text-base-content/75">需求信息</span>
+							</div>
+							<div class="grid gap-3 sm:grid-cols-2">
+								<label class="form-control">
+									<div class="label py-1">
+										<span class="label-text text-xs font-semibold">项目名称 <span class="text-error">*</span></span>
+									</div>
+									<input class="input input-bordered input-sm w-full" type="text" bind:value={form.project} required />
+								</label>
 
-							<label class="form-control">
-								<div class="label py-1">
-									<span class="label-text text-xs font-semibold">需求年周</span>
-								</div>
-								<input class="input input-bordered input-sm" type="week" bind:value={form.yearWeek} required />
-							</label>
+								<label class="form-control">
+									<div class="label py-1">
+										<span class="label-text text-xs font-semibold">需求年周 <span class="text-error">*</span></span>
+									</div>
+									<input class="input input-bordered input-sm w-full" type="week" bind:value={form.yearWeek} required />
+								</label>
+
+								<label class="form-control sm:col-span-2">
+									<div class="label py-1">
+										<span class="label-text text-xs font-semibold">客户名称 <span class="text-error">*</span></span>
+									</div>
+									<input class="input input-bordered input-sm w-full" type="text" bind:value={form.customer} required />
+								</label>
+							</div>
 						</div>
 
-						<label class="form-control">
-							<div class="label py-1">
-								<span class="label-text text-xs font-semibold">客户名称</span>
+						<div class="rounded-lg border border-base-300 bg-base-100 p-3">
+							<div class="mb-3 flex items-center gap-2 border-b border-base-200 pb-2">
+								<Icon icon="mdi:cube-outline" class="text-primary text-base" />
+								<span class="text-xs font-bold text-base-content/75">物料信息</span>
 							</div>
-							<input class="input input-bordered input-sm" type="text" bind:value={form.customer} required />
-						</label>
+							<div class="grid gap-3 sm:grid-cols-2">
+								<label class="form-control">
+									<div class="label py-1">
+										<span class="label-text text-xs font-semibold">物料编码 <span class="text-error">*</span></span>
+									</div>
+									<input class="input input-bordered input-sm w-full font-mono" type="text" bind:value={form.materialCode} required />
+								</label>
 
-						<div class="grid grid-cols-2 gap-3">
-							<label class="form-control">
-								<div class="label py-1">
-									<span class="label-text text-xs font-semibold">物料编码</span>
-								</div>
-								<input class="input input-bordered input-sm" type="text" bind:value={form.materialCode} required />
-							</label>
+								<label class="form-control">
+									<div class="label py-1">
+										<span class="label-text text-xs font-semibold">预估数量 <span class="text-error">*</span></span>
+									</div>
+									<input
+										class="input input-bordered input-sm w-full font-bold text-success"
+										type="number"
+										min="1"
+										step="1"
+										bind:value={form.quantity}
+										required
+									/>
+								</label>
 
-							<label class="form-control">
-								<div class="label py-1">
-									<span class="label-text text-xs font-semibold">预估数量</span>
-								</div>
-								<input
-									class="input input-bordered input-sm"
-									type="number"
-									min="1"
-									step="1"
-									bind:value={form.quantity}
-									required
-								/>
-							</label>
+								<label class="form-control sm:col-span-2">
+									<div class="label py-1">
+										<span class="label-text text-xs font-semibold">物料名称 <span class="text-error">*</span></span>
+									</div>
+									<input class="input input-bordered input-sm w-full" type="text" bind:value={form.materialName} required />
+								</label>
+							</div>
 						</div>
 
-						<label class="form-control">
-							<div class="label py-1">
-								<span class="label-text text-xs font-semibold">物料名称</span>
-							</div>
-							<input class="input input-bordered input-sm" type="text" bind:value={form.materialName} required />
-						</label>
-
-						<div class="flex gap-2 pt-2">
+						<div class="flex gap-2 pt-1">
 							<button class="btn btn-primary btn-sm flex-1" type="submit">
 								<Icon icon={editingCode ? "mdi:content-save-outline" : "mdi:plus"} class="text-sm" />
 								{editingCode ? "保存修改" : "提交需求"}
@@ -1290,11 +1415,95 @@
 				</div>
 			</aside>
 
-			<section class="card border-base-300 bg-base-100 min-w-0 overflow-hidden border shadow-sm">
+			<section class="grid grid-cols-1 gap-4 xl:grid-cols-[320px_minmax(0,1fr)]">
+				<aside class="card border-base-300 bg-base-100 min-w-0 overflow-hidden border shadow-sm xl:sticky xl:top-4 xl:self-start">
+					<div class="border-base-300 bg-base-200/30 flex items-center justify-between gap-3 border-b px-4 py-3">
+						<div class="min-w-0">
+							<h2 class="truncate text-base font-bold">项目客户分组</h2>
+							<p class="text-base-content/50 mt-0.5 text-xs">按项目 + 客户归集 Forecast 需求</p>
+						</div>
+						<span class="badge badge-primary badge-sm shrink-0">{projectCustomerGroups.length} 组</span>
+					</div>
+
+					<div class="border-base-300 border-b p-3">
+						<button
+							class={`w-full rounded-md border px-3 py-2 text-left transition-colors ${
+								selectedProjectGroupKey === "all"
+									? "border-primary bg-primary text-primary-content"
+									: "border-base-300 bg-base-100 hover:bg-base-200/70"
+							}`}
+							type="button"
+							aria-pressed={selectedProjectGroupKey === "all"}
+							on:click={() => selectProjectCustomerGroup("all")}
+						>
+							<div class="flex items-center justify-between gap-2">
+								<span class="text-sm font-bold">全部项目客户</span>
+								<span class="badge badge-sm">{searchMatchedDemands.length} 条</span>
+							</div>
+							<div class="mt-1 text-xs opacity-75">查看当前搜索范围内的全部需求</div>
+						</button>
+					</div>
+
+					<div class="max-h-[560px] space-y-2 overflow-y-auto p-3">
+						{#if projectCustomerGroups.length === 0}
+							<div class="text-base-content/50 py-8 text-center text-xs">暂无项目客户分组</div>
+						{:else}
+							{#each projectCustomerGroups as group}
+								<button
+									class={`w-full rounded-md border p-3 text-left transition-colors ${
+										selectedProjectGroupKey === group.key
+											? "border-primary bg-primary/10"
+											: "border-base-200 bg-base-100 hover:bg-base-200/60"
+									}`}
+									type="button"
+									aria-pressed={selectedProjectGroupKey === group.key}
+									on:click={() => selectProjectCustomerGroup(group.key)}
+								>
+									<div class="flex items-start justify-between gap-2">
+										<div class="min-w-0">
+											<div class="truncate text-sm font-bold">{group.project}</div>
+											<div class="text-base-content/50 mt-0.5 truncate text-xs">{group.customer}</div>
+										</div>
+										<span class="badge badge-ghost badge-sm shrink-0">{group.demandCount} 条</span>
+									</div>
+
+									<div class="mt-3 grid grid-cols-3 gap-2 text-[11px]">
+										<div>
+											<div class="text-base-content/45">预估</div>
+											<div class="font-mono font-bold">{group.totalEstimate}</div>
+										</div>
+										<div>
+											<div class="text-primary/70">已下推</div>
+											<div class="text-primary font-mono font-bold">{group.totalPushed}</div>
+										</div>
+										<div>
+											<div class="text-warning/80">剩余</div>
+											<div class="text-warning font-mono font-bold">{group.totalRemaining}</div>
+										</div>
+									</div>
+
+									<div class="mt-3 flex items-center justify-between gap-2">
+										<span
+											class="badge badge-xs"
+											class:badge-ghost={group.status === "待下推"}
+											class:badge-secondary={group.status === "推进中"}
+											class:badge-success={group.status === "全部结案"}
+										>
+											{group.status}
+										</span>
+										<span class="text-base-content/50 text-[11px]">结案 {getGroupCompletionRate(group)}%</span>
+									</div>
+								</button>
+							{/each}
+						{/if}
+					</div>
+				</aside>
+
+				<section class="card border-base-300 bg-base-100 min-w-0 overflow-hidden border shadow-sm">
 			<div class="border-base-300 bg-base-200/30 flex items-center justify-between gap-3 border-b px-4 py-3">
 				<div>
 					<h2 class="text-base font-bold">需求数据台账</h2>
-					<p class="text-base-content/50 mt-0.5 text-xs">当前实时呈现 {filteredDemands.length} 条主线需求</p>
+					<p class="text-base-content/50 mt-0.5 text-xs">当前分组：{activeGroupLabel}，呈现 {filteredDemands.length} 条主线需求</p>
 				</div>
 				<div class="flex flex-wrap items-center gap-2">
 					<button class="btn btn-primary btn-sm" type="button" on:click={openCreateDrawer}>
@@ -1542,6 +1751,7 @@
 					</tbody>
 				</table>
 			</div>
+			</section>
 			</section>
 		</div>
 	</main>

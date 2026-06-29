@@ -1,9 +1,6 @@
-import { json, error } from "@sveltejs/kit";
+import { devDeliveryRequirements, devDemands } from "$lib/server/devStore";
+import { error, json } from "@sveltejs/kit";
 import type { RequestHandler } from "./$types";
-import {
-	devDeliveryRequirements,
-	devDemands
-} from "$lib/server/devStore";
 
 // ========== Helper: generate unique delivery code ==========
 function genDeliveryCode(prefix: string, devList: any[], field: string): string {
@@ -31,23 +28,33 @@ export const GET: RequestHandler = async ({ locals }) => {
 				...dr,
 				material_name: demand ? demand.materialName : "未知成品",
 				material_code: demand ? demand.materialCode : "",
-				project_name: demand ? demand.project : ""
+				project_name: demand ? demand.project : "",
+				customer_name: demand ? demand.customer : "",
 			};
 		});
-		list.sort((a, b) => a.delivery_date.localeCompare(b.delivery_date) || b.delivery_code.localeCompare(a.delivery_code));
+		list.sort(
+			(a, b) =>
+				a.delivery_date.localeCompare(b.delivery_date) ||
+				b.delivery_code.localeCompare(a.delivery_code),
+		);
 		return json({ success: true, data: list });
 	}
 
 	try {
-		const res = await db.prepare(`
+		const res = await db
+			.prepare(
+				`
 			SELECT dr.*, 
 				   fd.material_name, 
 				   fd.material_code,
-				   fd.project_name
+				   fd.project_name,
+				   fd.customer_name
 			FROM delivery_requirement dr
 			LEFT JOIN forecast_demand fd ON dr.forecast_code = fd.demand_code
 			ORDER BY dr.delivery_date ASC, dr.delivery_code DESC
-		`).all<any>();
+		`,
+			)
+			.all<any>();
 		return json({ success: true, data: res.results || [] });
 	} catch (err: any) {
 		return json({ success: false, error: err.message }, { status: 500 });
@@ -68,7 +75,11 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 					return json({ success: false, error: "缺少必填字段" }, { status: 400 });
 				}
 
-				const delivery_code = genDeliveryCode("DEL", devDeliveryRequirements, "delivery_code");
+				const delivery_code = genDeliveryCode(
+					"DEL",
+					devDeliveryRequirements,
+					"delivery_code",
+				);
 				const newReq = {
 					id: Date.now(),
 					delivery_code,
@@ -77,14 +88,23 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 					delivery_qty: parseInt(delivery_qty),
 					status: "待排产",
 					remark: remark || null,
-					created_at: nowStr()
+					created_at: nowStr(),
 				};
 				devDeliveryRequirements.push(newReq);
 				return json({ success: true, data: newReq });
 			}
 
 			if (action === "batch_generate") {
-				const { forecast_code, start_date, end_date, qty, mode, interval_days, exclude_weekdays, remark } = body;
+				const {
+					forecast_code,
+					start_date,
+					end_date,
+					qty,
+					mode,
+					interval_days,
+					exclude_weekdays,
+					remark,
+				} = body;
 				if (!forecast_code || !start_date || !end_date || !qty || !mode) {
 					return json({ success: false, error: "缺少批量生成参数" }, { status: 400 });
 				}
@@ -99,7 +119,7 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 
 				while (current <= end) {
 					const weekday = current.getDay(); // 0-6
-					
+
 					// Skip excluded weekdays
 					if (excludeSet.has(weekday)) {
 						current.setDate(current.getDate() + 1);
@@ -126,7 +146,11 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 
 					if (shouldCreate) {
 						const dateStr = current.toISOString().slice(0, 10);
-						const delivery_code = genDeliveryCode("DEL", [...devDeliveryRequirements, ...generated], "delivery_code");
+						const delivery_code = genDeliveryCode(
+							"DEL",
+							[...devDeliveryRequirements, ...generated],
+							"delivery_code",
+						);
 						generated.push({
 							id: Date.now() + generated.length + Math.floor(Math.random() * 100),
 							delivery_code,
@@ -135,7 +159,7 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 							delivery_qty: currentQty,
 							status: "待排产",
 							remark: remark ? `${remark} (批量生成)` : "批量生成",
-							created_at: nowStr()
+							created_at: nowStr(),
 						});
 					}
 
@@ -162,7 +186,12 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 			}
 
 			const today = new Date().toISOString().slice(0, 10).replace(/-/g, "");
-			const existingRes = await db.prepare("SELECT delivery_code FROM delivery_requirement WHERE delivery_code LIKE ?").bind(`DEL-${today}-%`).all<{ delivery_code: string }>();
+			const existingRes = await db
+				.prepare(
+					"SELECT delivery_code FROM delivery_requirement WHERE delivery_code LIKE ?",
+				)
+				.bind(`DEL-${today}-%`)
+				.all<{ delivery_code: string }>();
 			const existingCodes = existingRes.results || [];
 			const pattern = `DEL-${today}-`;
 			const existingNums = existingCodes
@@ -172,23 +201,37 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 			const nextNum = existingNums.length > 0 ? Math.max(...existingNums) + 1 : 1;
 			const delivery_code = `DEL-${today}-${String(nextNum).padStart(3, "0")}`;
 
-			await db.prepare(`
+			await db
+				.prepare(
+					`
 				INSERT INTO delivery_requirement (
 					delivery_code, forecast_code, delivery_date, delivery_qty, status, remark
 				) VALUES (?, ?, ?, ?, '待排产', ?)
-			`).bind(
-				delivery_code,
-				forecast_code,
-				delivery_date,
-				parseInt(delivery_qty),
-				remark || null
-			).run();
+			`,
+				)
+				.bind(
+					delivery_code,
+					forecast_code,
+					delivery_date,
+					parseInt(delivery_qty),
+					remark || null,
+				)
+				.run();
 
 			return json({ success: true, data: { delivery_code } });
 		}
 
 		if (action === "batch_generate") {
-			const { forecast_code, start_date, end_date, qty, mode, interval_days, exclude_weekdays, remark } = body;
+			const {
+				forecast_code,
+				start_date,
+				end_date,
+				qty,
+				mode,
+				interval_days,
+				exclude_weekdays,
+				remark,
+			} = body;
 			if (!forecast_code || !start_date || !end_date || !qty || !mode) {
 				return json({ success: false, error: "缺少批量生成参数" }, { status: 400 });
 			}
@@ -199,8 +242,13 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 
 			const statements = [];
 			const today = new Date().toISOString().slice(0, 10).replace(/-/g, "");
-			
-			const existingRes = await db.prepare("SELECT delivery_code FROM delivery_requirement WHERE delivery_code LIKE ?").bind(`DEL-${today}-%`).all<{ delivery_code: string }>();
+
+			const existingRes = await db
+				.prepare(
+					"SELECT delivery_code FROM delivery_requirement WHERE delivery_code LIKE ?",
+				)
+				.bind(`DEL-${today}-%`)
+				.all<{ delivery_code: string }>();
 			const existingCodes = existingRes.results || [];
 			const pattern = `DEL-${today}-`;
 			const existingNums = existingCodes
@@ -215,7 +263,7 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 
 			while (current <= end) {
 				const weekday = current.getDay();
-				
+
 				if (excludeSet.has(weekday)) {
 					current.setDate(current.getDate() + 1);
 					continue;
@@ -244,17 +292,21 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 					const delivery_code = `DEL-${today}-${String(nextNum).padStart(3, "0")}`;
 					nextNum++;
 					statements.push(
-						db.prepare(`
+						db
+							.prepare(
+								`
 							INSERT INTO delivery_requirement (
 								delivery_code, forecast_code, delivery_date, delivery_qty, status, remark
 							) VALUES (?, ?, ?, ?, '待排产', ?)
-						`).bind(
-							delivery_code,
-							forecast_code,
-							dateStr,
-							currentQty,
-							remark ? `${remark} (批量生成)` : "批量生成"
-						)
+						`,
+							)
+							.bind(
+								delivery_code,
+								forecast_code,
+								dateStr,
+								currentQty,
+								remark ? `${remark} (批量生成)` : "批量生成",
+							),
 					);
 					createdCount++;
 				}
@@ -291,7 +343,10 @@ export const DELETE: RequestHandler = async ({ locals, request }) => {
 		if (idx !== -1) {
 			const req = devDeliveryRequirements[idx];
 			if (req.status !== "待排产") {
-				return json({ success: false, error: "已排产或已交付的订单不能被删除" }, { status: 400 });
+				return json(
+					{ success: false, error: "已排产或已交付的订单不能被删除" },
+					{ status: 400 },
+				);
 			}
 			devDeliveryRequirements.splice(idx, 1);
 			return json({ success: true });
@@ -300,13 +355,22 @@ export const DELETE: RequestHandler = async ({ locals, request }) => {
 	}
 
 	try {
-		const req = await db.prepare("SELECT status FROM delivery_requirement WHERE delivery_code = ?").bind(delivery_code).first<any>();
+		const req = await db
+			.prepare("SELECT status FROM delivery_requirement WHERE delivery_code = ?")
+			.bind(delivery_code)
+			.first<any>();
 		if (!req) return json({ success: false, error: "交付计划不存在" }, { status: 404 });
 		if (req.status !== "待排产") {
-			return json({ success: false, error: "已排产或已交付的订单不能被删除" }, { status: 400 });
+			return json(
+				{ success: false, error: "已排产或已交付的订单不能被删除" },
+				{ status: 400 },
+			);
 		}
 
-		await db.prepare("DELETE FROM delivery_requirement WHERE delivery_code = ?").bind(delivery_code).run();
+		await db
+			.prepare("DELETE FROM delivery_requirement WHERE delivery_code = ?")
+			.bind(delivery_code)
+			.run();
 		return json({ success: true });
 	} catch (err: any) {
 		return json({ success: false, error: err.message }, { status: 500 });

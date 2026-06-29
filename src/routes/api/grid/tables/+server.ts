@@ -1,10 +1,10 @@
+import { ensureMetaTable, getDB, getTables } from "$lib/grid/db";
 import { error, json } from "@sveltejs/kit";
 import type { RequestHandler } from "./$types";
-import { getDB, getTables, ensureMetaTable } from "$lib/grid/db";
 
 export const GET: RequestHandler = async ({ locals, url }) => {
 	const db = getDB(locals, url);
-	
+
 	// 每次调用自动确保元数据表存在
 	await ensureMetaTable(db);
 
@@ -34,7 +34,10 @@ export const POST: RequestHandler = async ({ locals, url, request }) => {
 	}
 
 	// 校验表名合法性：中英文字母、数字和下划线，且不能以数字开头，排除系统表与元数据表名
-	if (!/^[a-zA-Z_\u4e00-\u9fa5][a-zA-Z0-9_\u4e00-\u9fa5]*$/.test(table) || table === "grid_field_meta") {
+	if (
+		!/^[a-zA-Z_\u4e00-\u9fa5][a-zA-Z0-9_\u4e00-\u9fa5]*$/.test(table) ||
+		table === "grid_field_meta"
+	) {
 		throw error(400, `Invalid table name format: ${table}`);
 	}
 

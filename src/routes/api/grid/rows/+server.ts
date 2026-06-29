@@ -1,6 +1,6 @@
+import { getDB, validateTable } from "$lib/grid/db";
 import { error, json } from "@sveltejs/kit";
 import type { RequestHandler } from "./$types";
-import { getDB, validateTable } from "$lib/grid/db";
 
 export const GET: RequestHandler = async ({ locals, url }) => {
 	const db = getDB(locals, url);
@@ -20,18 +20,25 @@ export const GET: RequestHandler = async ({ locals, url }) => {
 	const offset = (page - 1) * pageSize;
 
 	// 查询总行数
-	const countResult = await db.prepare(`SELECT COUNT(*) AS total FROM \`${tableName}\``).all<{ total: number }>();
+	const countResult = await db
+		.prepare(`SELECT COUNT(*) AS total FROM \`${tableName}\``)
+		.all<{ total: number }>();
 	const total = countResult.results?.[0]?.total || 0;
 
 	// 查询分页数据
-	const dataResult = await db.prepare(`
+	const dataResult = await db
+		.prepare(
+			`
 		SELECT * FROM \`${tableName}\` LIMIT ? OFFSET ?
-	`).bind(pageSize, offset).all<any>();
+	`,
+		)
+		.bind(pageSize, offset)
+		.all<any>();
 
 	const rows = dataResult.results || [];
 
 	return json({
 		rows,
-		total
+		total,
 	});
 };

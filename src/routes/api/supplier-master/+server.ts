@@ -1,6 +1,6 @@
+import { devRawMaterials, devSuppliers } from "$lib/server/devStore";
 import { json } from "@sveltejs/kit";
 import type { RequestHandler } from "./$types";
-import { devSuppliers, devRawMaterials } from "$lib/server/devStore";
 
 // ========== Types ==========
 type Supplier = {
@@ -77,7 +77,7 @@ export const GET: RequestHandler = async ({ locals, url }) => {
 			const result = await db
 				.prepare(
 					`SELECT s.*, (SELECT COUNT(*) FROM raw_material WHERE supplier_id = s.id) as material_count
-					 FROM supplier s ORDER BY s.id DESC`
+					 FROM supplier s ORDER BY s.id DESC`,
 				)
 				.all<Supplier & { material_count: number }>();
 
@@ -108,14 +108,21 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 				};
 
 				if (!supplier_code || !supplier_name) {
-					return json({ success: false, error: "供应商编码和供应商名称为必填项" }, { status: 400 });
+					return json(
+						{ success: false, error: "供应商编码和供应商名称为必填项" },
+						{ status: 400 },
+					);
 				}
 
 				if (devSuppliers.some((s) => s.supplier_code === supplier_code)) {
-					return json({ success: false, error: "供应商编码已存在，请使用不同的编码" }, { status: 409 });
+					return json(
+						{ success: false, error: "供应商编码已存在，请使用不同的编码" },
+						{ status: 409 },
+					);
 				}
 
-				const newId = devSuppliers.length > 0 ? Math.max(...devSuppliers.map((s) => s.id)) + 1 : 1;
+				const newId =
+					devSuppliers.length > 0 ? Math.max(...devSuppliers.map((s) => s.id)) + 1 : 1;
 				const newSupplier = {
 					id: newId,
 					supplier_code,
@@ -126,7 +133,7 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 					status: 1,
 					remark: remark || null,
 					created_at: new Date().toISOString().slice(0, 19).replace("T", " "),
-					updated_at: new Date().toISOString().slice(0, 19).replace("T", " ")
+					updated_at: new Date().toISOString().slice(0, 19).replace("T", " "),
 				};
 				devSuppliers.push(newSupplier);
 				return json({ success: true, data: newSupplier });
@@ -144,7 +151,8 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 				};
 
 				const supplier = devSuppliers.find((s) => s.id === id);
-				if (!supplier) return json({ success: false, error: "供应商未找到" }, { status: 404 });
+				if (!supplier)
+					return json({ success: false, error: "供应商未找到" }, { status: 404 });
 
 				supplier.supplier_name = supplier_name;
 				supplier.contact = contact || null;
@@ -160,7 +168,8 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 			if (action === "toggle_status") {
 				const { id, status } = body as { id: number; status: number };
 				const supplier = devSuppliers.find((s) => s.id === id);
-				if (!supplier) return json({ success: false, error: "供应商未找到" }, { status: 404 });
+				if (!supplier)
+					return json({ success: false, error: "供应商未找到" }, { status: 404 });
 
 				supplier.status = status;
 				supplier.updated_at = new Date().toISOString().slice(0, 19).replace("T", " ");
@@ -187,15 +196,25 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 			};
 
 			if (!supplier_code || !supplier_name) {
-				return json({ success: false, error: "供应商编码和供应商名称为必填项" }, { status: 400 });
+				return json(
+					{ success: false, error: "供应商编码和供应商名称为必填项" },
+					{ status: 400 },
+				);
 			}
 
 			await db
 				.prepare(
 					`INSERT INTO supplier (supplier_code, supplier_name, contact, phone, address, remark)
-					 VALUES (?, ?, ?, ?, ?, ?)`
+					 VALUES (?, ?, ?, ?, ?, ?)`,
 				)
-				.bind(supplier_code, supplier_name, contact || null, phone || null, address || null, remark || null)
+				.bind(
+					supplier_code,
+					supplier_name,
+					contact || null,
+					phone || null,
+					address || null,
+					remark || null,
+				)
 				.run();
 
 			const created = await db
@@ -221,9 +240,17 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 				.prepare(
 					`UPDATE supplier
 					 SET supplier_name = ?, contact = ?, phone = ?, address = ?, status = ?, remark = ?, updated_at = CURRENT_TIMESTAMP
-					 WHERE id = ?`
+					 WHERE id = ?`,
 				)
-				.bind(supplier_name, contact || null, phone || null, address || null, status, remark || null, id)
+				.bind(
+					supplier_name,
+					contact || null,
+					phone || null,
+					address || null,
+					status,
+					remark || null,
+					id,
+				)
 				.run();
 
 			return json({ success: true });
@@ -233,7 +260,9 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 			const { id, status } = body as { id: number; status: number };
 
 			await db
-				.prepare("UPDATE supplier SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?")
+				.prepare(
+					"UPDATE supplier SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+				)
 				.bind(status, id)
 				.run();
 
@@ -244,7 +273,10 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 	} catch (err) {
 		const msg = String(err);
 		if (msg.includes("UNIQUE constraint")) {
-			return json({ success: false, error: "供应商编码已存在，请使用不同的编码" }, { status: 409 });
+			return json(
+				{ success: false, error: "供应商编码已存在，请使用不同的编码" },
+				{ status: 409 },
+			);
 		}
 		return json({ success: false, error: msg }, { status: 500 });
 	}

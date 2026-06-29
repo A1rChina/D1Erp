@@ -31,7 +31,9 @@ export async function fetchTables(database: string): Promise<string[]> {
 }
 
 export async function fetchSchema(database: string, table: string): Promise<SchemaResponse> {
-	const res = await fetch(`/api/grid/schema?database=${encodeURIComponent(database)}&table=${encodeURIComponent(table)}`);
+	const res = await fetch(
+		`/api/grid/schema?database=${encodeURIComponent(database)}&table=${encodeURIComponent(table)}`,
+	);
 	if (!res.ok) throw new Error(await res.text());
 	return res.json();
 }
@@ -46,20 +48,25 @@ export async function saveFieldMeta(
 		relationValueField?: string | null;
 		relationLabelField?: string | null;
 		options?: any[] | null;
-	}
+	},
 ): Promise<{ success: boolean }> {
 	const res = await fetch(`/api/grid/schema?database=${encodeURIComponent(database)}`, {
 		method: "POST",
 		headers: { "Content-Type": "application/json" },
-		body: JSON.stringify(payload)
+		body: JSON.stringify(payload),
 	});
 	if (!res.ok) throw new Error(await res.text());
 	return res.json();
 }
 
-export async function fetchRows(database: string, table: string, page: number, pageSize: number): Promise<RowsResponse> {
+export async function fetchRows(
+	database: string,
+	table: string,
+	page: number,
+	pageSize: number,
+): Promise<RowsResponse> {
 	const res = await fetch(
-		`/api/grid/rows?database=${encodeURIComponent(database)}&table=${encodeURIComponent(table)}&page=${page}&pageSize=${pageSize}`
+		`/api/grid/rows?database=${encodeURIComponent(database)}&table=${encodeURIComponent(table)}&page=${page}&pageSize=${pageSize}`,
 	);
 	if (!res.ok) throw new Error(await res.text());
 	return res.json();
@@ -70,7 +77,7 @@ export async function fetchRelationOptions(
 	table: string,
 	valueField: string,
 	labelField: string,
-	bypassCache = false
+	bypassCache = false,
 ): Promise<Array<{ label: string; value: any }>> {
 	const cacheKey = `${database}:${table}:${valueField}:${labelField}`;
 	if (!bypassCache && relationCache.has(cacheKey)) {
@@ -79,11 +86,11 @@ export async function fetchRelationOptions(
 
 	const res = await fetch(
 		`/api/grid/relation-options?database=${encodeURIComponent(database)}&table=${encodeURIComponent(
-			table
-		)}&valueField=${encodeURIComponent(valueField)}&labelField=${encodeURIComponent(labelField)}`
+			table,
+		)}&valueField=${encodeURIComponent(valueField)}&labelField=${encodeURIComponent(labelField)}`,
 	);
 	if (!res.ok) throw new Error(await res.text());
-	
+
 	const data = await res.json<Array<{ label: string; value: any }>>();
 	relationCache.set(cacheKey, data);
 	return data;
@@ -92,12 +99,12 @@ export async function fetchRelationOptions(
 export async function createTable(
 	database: string,
 	table: string,
-	columns: Array<{ name: string; type: string }>
+	columns: Array<{ name: string; type: string }>,
 ): Promise<{ success: boolean }> {
 	const res = await fetch(`/api/grid/tables?database=${encodeURIComponent(database)}`, {
 		method: "POST",
 		headers: { "Content-Type": "application/json" },
-		body: JSON.stringify({ table, columns })
+		body: JSON.stringify({ table, columns }),
 	});
 	if (!res.ok) throw new Error(await res.text());
 	return res.json();
@@ -118,14 +125,13 @@ export async function syncChanges(
 			update?: Array<{ id: string | number; field: string; value: any }>;
 			delete?: Array<string | number>;
 		};
-	}
+	},
 ): Promise<{ success: boolean }> {
 	const res = await fetch(`/api/grid/sync?database=${encodeURIComponent(database)}`, {
 		method: "POST",
 		headers: { "Content-Type": "application/json" },
-		body: JSON.stringify(payload)
+		body: JSON.stringify(payload),
 	});
 	if (!res.ok) throw new Error(await res.text());
 	return res.json();
 }
-

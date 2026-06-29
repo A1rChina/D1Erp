@@ -24,7 +24,9 @@ export function getDB(locals: any, url: URL): D1Database {
  * 确保元数据表 grid_field_meta 存在
  */
 export async function ensureMetaTable(db: D1Database): Promise<void> {
-	await db.prepare(`
+	await db
+		.prepare(
+			`
 		CREATE TABLE IF NOT EXISTS grid_field_meta (
 			id INTEGER PRIMARY KEY AUTOINCREMENT,
 			table_name TEXT NOT NULL,
@@ -38,7 +40,9 @@ export async function ensureMetaTable(db: D1Database): Promise<void> {
 			updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
 			UNIQUE(table_name, field_name)
 		)
-	`).run();
+	`,
+		)
+		.run();
 }
 
 /**
@@ -52,8 +56,8 @@ export async function getTables(db: D1Database): Promise<string[]> {
 	if (!result.results) return [];
 
 	return result.results
-		.map(r => r.name)
-		.filter(name => {
+		.map((r) => r.name)
+		.filter((name) => {
 			// 排除系统表和元数据表自身
 			if (name.startsWith("_cf_") || name.startsWith("sqlite_") || name.startsWith("d1_")) {
 				return false;
@@ -77,15 +81,19 @@ export async function validateTable(db: D1Database, table: string): Promise<bool
 /**
  * 白名单校验：检查指定表里的字段名是否合法存在
  */
-export async function validateColumns(db: D1Database, table: string, columns: string[]): Promise<boolean> {
+export async function validateColumns(
+	db: D1Database,
+	table: string,
+	columns: string[],
+): Promise<boolean> {
 	if (columns.length === 0) return true;
-	
+
 	const info = await db.prepare(`PRAGMA table_info(\`${table}\`)`).all<{
 		name: string;
 	}>();
 
 	if (!info.results) return false;
 
-	const existingCols = info.results.map(c => c.name);
-	return columns.every(col => existingCols.includes(col));
+	const existingCols = info.results.map((c) => c.name);
+	return columns.every((col) => existingCols.includes(col));
 }

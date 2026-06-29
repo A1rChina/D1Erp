@@ -1,7 +1,8 @@
-<script lang="ts">
+﻿<script lang="ts">
 	import { browser } from "$app/environment";
 	import Icon from "@iconify/svelte";
 	import { onMount } from "svelte";
+	import DeliveryPlanForm from "../../components/DeliveryPlanForm.svelte";
 
 	type Plan = {
 		id: number;
@@ -16,7 +17,7 @@
 		tooling_name?: string;
 		estimated_duration_minutes: number;
 		remark: string | null;
-		status: "排产中" | "已下发" | "已完成";
+		status: "排产中" | "已下发" | "生产中" | "已完成";
 		created_at: string;
 		material_code?: string;
 		material_name?: string;
@@ -28,6 +29,8 @@
 		adjustment_action?: string | null;
 		adjusted_date?: string | null;
 		closed_at?: string | null;
+		reported_qty?: number;
+		defect_qty?: number;
 	};
 
 	type ForecastDemand = {
@@ -85,8 +88,7 @@
 	let search = "";
 	let searchDelivery = "";
 	let statusFilterDelivery = "all"; // "all" | "待排产" | "排产中" | "已交付"
-	let deliveryInputMode = "batch"; // "batch" | "single"
-	
+	let selectedForecastCodeForPlan = "";
 	let message = "";
 	let isError = false;
 
@@ -98,13 +100,6 @@
 	let planQty = 10;
 	let remark = "";
 	
-	// Plan Level fields
-	let planLevel = "day"; // "month" | "week" | "day"
-	let formForecastCode = "";
-	let parentPlanCode = "";
-	let yearMonth = new Date().toISOString().slice(0, 7); // e.g. "2026-06"
-	let yearWeek = ""; // e.g. "2026-W24"
-	let ledgerLevelFilter = "all"; // "all" | "month" | "week" | "day"
 	
 	// Auto schedule states
 	let autoScheduleModalOpen = false;
@@ -112,23 +107,6 @@
 	let autoScheduleWarning = "";
 	let autoScheduleToolingCode = "";
 	let autoScheduleTakt = 0;
-
-	// Tab 2 Form - Single Create
-	let singleForecastCode = "";
-	let singleDeliveryDate = new Date().toISOString().slice(0, 10);
-	let singleDeliveryQty = 10;
-	let singleRemark = "";
-
-	// Tab 2 Form - Batch Create
-	let batchForecastCode = "";
-	let batchStartDate = new Date().toISOString().slice(0, 10);
-	let batchEndDate = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
-	let batchQty = 10;
-	let batchMode = "daily"; // "daily" | "interval" | "consolidate"
-	let batchIntervalDays = 3;
-	let batchConsolidateDays = 2;
-	let batchExcludeWeekdays: number[] = []; // Array of days (0 = Sunday, 1 = Monday, etc.)
-	let batchRemark = "";
 
 	// Gantt Chart states
 	let ganttStartDateStr = new Date().toISOString().slice(0, 10);
@@ -154,9 +132,16 @@
 	// Coverage Analysis state
 	let isAnalyzingCoverage = false;
 	let coverageData = {
-		coveredUntilWeek: "无活跃需求",
-		firstShortageWeek: "",
+		coveredUntilDate: "无交付计划",
+		firstShortageDate: "",
 		firstShortageItem: "",
+		total_deliveries: 0,
+		delivered_count: 0,
+		fg_satisfied_count: 0,
+		prod_satisfied_count: 0,
+		shortage_count: 0,
+		fg_satisfaction_rate: 0,
+		overall_satisfaction_rate: 0,
 		steps: [] as any[]
 	};
 
@@ -164,11 +149,6 @@
 	let recommendedTooling: Tooling | null = null;
 	
 	$: selectedDeliveryReq = deliveryRequirements.find((r) => r.delivery_code === selectedDeliveryCode);
-
-	// Sync forecast code when selecting delivery requirements
-	$: if (selectedDeliveryReq) {
-		formForecastCode = selectedDeliveryReq.forecast_code;
-	}
 
 	// When selected delivery changes, auto-fill quantities and suggest/select recommended tooling
 	$: if (selectedDeliveryReq) {
@@ -180,7 +160,7 @@
 	}
 
 	// Trigger simulation in real-time on parameter changes
-	$: if (planLevel === "day" && selectedDeliveryReq && planQty > 0 && scheduledDate && selectedEquipmentCode && selectedToolingCode) {
+	$: if (selectedDeliveryReq && planQty > 0 && scheduledDate && selectedEquipmentCode && selectedToolingCode) {
 		triggerSimulation(
 			selectedDeliveryReq.material_code || "",
 			planQty,
@@ -191,7 +171,7 @@
 		);
 	}
 
-	$: if (planLevel === "day" && (!selectedDeliveryCode || planQty <= 0 || !scheduledDate || !selectedEquipmentCode || !selectedToolingCode)) {
+	$: if (!selectedDeliveryCode || planQty <= 0 || !scheduledDate || !selectedEquipmentCode || !selectedToolingCode) {
 		simBOMs = [];
 		simDeliveryCheck = {
 			leadTimeStatus: "none",
@@ -199,28 +179,6 @@
 			daysRequired: 1,
 			suggestion: ""
 		};
-		simKitStatus = "";
-		simCompletenessRate = 100;
-		simMaxProducibleQty = 0;
-	}
-
-	// For month and week levels, trigger simulation on forecast code or quantity changes
-	$: if (planLevel !== "day" && formForecastCode && planQty > 0) {
-		const demand = demands.find(d => d.code === formForecastCode);
-		if (demand) {
-			triggerSimulation(
-				demand.materialCode,
-				planQty,
-				"",
-				"",
-				"",
-				""
-			);
-		}
-	}
-
-	$: if (planLevel !== "day" && (!formForecastCode || planQty <= 0)) {
-		simBOMs = [];
 		simKitStatus = "";
 		simCompletenessRate = 100;
 		simMaxProducibleQty = 0;
@@ -248,11 +206,8 @@
 				demands = allDemands.filter((d: ForecastDemand) => !d.manuallyClosed);
 			}
 
-			// Pre-select first forecast demand if forms are empty
-			if (demands.length > 0) {
-				if (!singleForecastCode) singleForecastCode = demands[0].code;
-				if (!batchForecastCode) batchForecastCode = demands[0].code;
-				if (!formForecastCode) formForecastCode = demands[0].code;
+			if (demands.length > 0 && !selectedForecastCodeForPlan) {
+				selectedForecastCodeForPlan = demands[0].code;
 			}
 
 			// 2. Fetch equipments
@@ -302,7 +257,7 @@
 
 	async function loadPlansLedger() {
 		try {
-			const res = await fetch("/api/production-plans");
+			const res = await fetch("/api/production-plans?plan_level=day");
 			if (res.ok) {
 				const json = (await res.json()) as any;
 				if (json.success) {
@@ -389,6 +344,16 @@
 			showToast("请先选择交付需求并输入计划数量", true);
 			return;
 		}
+
+		const coverageStatus = getDeliveryCoverageStatus(selectedDeliveryCode);
+		if (coverageStatus === "材料不足缺料") {
+			showToast("❌ 无法排产：所选交付需求材料不足！请先催料并等待材料齐套后再行排产。", true);
+			return;
+		}
+		if (coverageStatus === "成品现货满足") {
+			showToast("✅ 无需排产：成品库存已满足该需求，无需重复安排生产。", true);
+			return;
+		}
 		try {
 			const res = await fetch(
 				`/api/production-plans?action=auto-schedule&material_code=${encodeURIComponent(
@@ -424,19 +389,17 @@
 					action: "create_batch_plans",
 					forecast_code: selectedDeliveryReq.forecast_code,
 					execution_code: selectedDeliveryReq.delivery_code,
-					parent_plan_code: parentPlanCode || undefined,
 					proposals: autoScheduleProposals
 				})
 			});
 			if (res.ok) {
 				const json = await res.json() as any;
 				if (json.success) {
-					showToast(`成功智能拆分生成了 ${json.count} 笔日排产计划！`, false);
+					showToast(`成功智能拆分生成了 ${json.count} 张 APS 排产单！`, false);
 					autoScheduleModalOpen = false;
 					
 					// Reset form
 					selectedDeliveryCode = "";
-					parentPlanCode = "";
 					remark = "";
 					simBOMs = [];
 					
@@ -452,58 +415,46 @@
 	}
 
 	async function savePlan(dispatchImmediately = false) {
-		if (planLevel === "month") {
-			if (!formForecastCode || planQty <= 0 || !yearMonth) {
-				showToast("请填写完整月度计划参数，且计划数量必须大于0", true);
-				return;
-			}
-		} else if (planLevel === "week") {
-			if (!formForecastCode || planQty <= 0 || !yearWeek) {
-				showToast("请填写完整周度计划参数，且计划数量必须大于0", true);
-				return;
-			}
-		} else { // day
-			if (!selectedDeliveryCode || !selectedEquipmentCode || !selectedToolingCode || planQty <= 0 || !scheduledDate) {
-				showToast("请填写完整日排产表单，且计划数量必须大于0", true);
-				return;
-			}
+		if (!selectedDeliveryCode || !selectedEquipmentCode || !selectedToolingCode || planQty <= 0 || !scheduledDate) {
+			showToast("请填写完整 APS 排产参数，且计划数量必须大于0", true);
+			return;
+		}
 
-			if (simDeliveryCheck.leadTimeStatus === "error") {
-				if (!confirm("⚠️ 当前排产日期晚于要求交付日期，会导致交期延误！确定要继续保存吗？")) {
-					return;
-				}
+		const coverageStatus = getDeliveryCoverageStatus(selectedDeliveryCode);
+		if (coverageStatus === "材料不足缺料") {
+			showToast("无法排产：所选交付需求材料不足，请先催料并等待材料齐套后再行排产。", true);
+			return;
+		}
+		if (coverageStatus === "成品现货满足") {
+			showToast("无需排产：成品库存已满足该需求，无需重复安排生产。", true);
+			return;
+		}
+
+		if (simDeliveryCheck.leadTimeStatus === "error") {
+			if (!confirm("当前排产日期晚于要求交付日期，会导致交期延误。确定要继续保存吗？")) {
+				return;
 			}
 		}
 
 		// Calculate estimated duration
 		const tooling = toolings.find((t) => t.tooling_code === selectedToolingCode);
 		const takt = tooling ? tooling.takt_minutes : 0;
-		const estimatedDuration = planLevel === "day" ? planQty * takt : 0;
+		const estimatedDuration = planQty * takt;
 
 		const body: any = {
 			action: "create_plan",
-			plan_level: planLevel,
+			plan_level: "day",
 			plan_qty: planQty,
 			remark: remark
 		};
 
-		if (planLevel === "month") {
-			body.forecast_code = formForecastCode;
-			body.year_month = yearMonth;
-		} else if (planLevel === "week") {
-			body.forecast_code = formForecastCode;
-			body.year_week = yearWeek;
-			body.parent_plan_code = parentPlanCode;
-		} else { // day
-			if (!selectedDeliveryReq) return;
-			body.forecast_code = selectedDeliveryReq.forecast_code;
-			body.execution_code = selectedDeliveryReq.delivery_code;
-			body.scheduled_date = scheduledDate;
-			body.equipment_code = selectedEquipmentCode;
-			body.tooling_code = selectedToolingCode;
-			body.estimated_duration_minutes = estimatedDuration;
-			body.parent_plan_code = parentPlanCode;
-		}
+		if (!selectedDeliveryReq) return;
+		body.forecast_code = selectedDeliveryReq.forecast_code;
+		body.execution_code = selectedDeliveryReq.delivery_code;
+		body.scheduled_date = scheduledDate;
+		body.equipment_code = selectedEquipmentCode;
+		body.tooling_code = selectedToolingCode;
+		body.estimated_duration_minutes = estimatedDuration;
 
 		try {
 			const res = await fetch("/api/production-plans", {
@@ -515,16 +466,14 @@
 			if (res.ok) {
 				const json = (await res.json()) as any;
 				if (json.success) {
-					showToast(`排产计划 ${json.data.plan_code} 创建成功！`, false);
+					showToast(`APS 排产单 ${json.data.plan_code} 创建成功！`, false);
 					
-					if (planLevel === "day" && dispatchImmediately) {
+					if (dispatchImmediately) {
 						await dispatchPlan(json.data.plan_code);
 					}
 
 					// Reset form
 					selectedDeliveryCode = "";
-					formForecastCode = "";
-					parentPlanCode = "";
 					remark = "";
 					simBOMs = [];
 					simDeliveryCheck = {
@@ -625,75 +574,6 @@
 		}
 	}
 
-	async function createDeliveryReq() {
-		if (!singleForecastCode || !singleDeliveryDate || singleDeliveryQty <= 0) {
-			showToast("请填写完整交付需求信息，且交付数量必须大于0", true);
-			return;
-		}
-		try {
-			const res = await fetch("/api/delivery-requirements", {
-				method: "POST",
-				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({
-					action: "create",
-					forecast_code: singleForecastCode,
-					delivery_date: singleDeliveryDate,
-					delivery_qty: singleDeliveryQty,
-					remark: singleRemark
-				})
-			});
-			if (res.ok) {
-				const json = (await res.json()) as any;
-				if (json.success) {
-					showToast("单笔交付需求录入成功！", false);
-					singleRemark = "";
-					await loadAllMetadata();
-				} else {
-					showToast(json.error || "录入失败", true);
-				}
-			}
-		} catch (err: any) {
-			showToast("请求失败: " + err.message, true);
-		}
-	}
-
-	async function batchGenerateDeliveryReq() {
-		if (!batchForecastCode || !batchStartDate || !batchEndDate || batchQty <= 0) {
-			showToast("请填写完整批量生成参数，且数量必须大于0", true);
-			return;
-		}
-		try {
-			const res = await fetch("/api/delivery-requirements", {
-				method: "POST",
-				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({
-					action: "batch_generate",
-					forecast_code: batchForecastCode,
-					start_date: batchStartDate,
-					end_date: batchEndDate,
-					qty: batchQty,
-					mode: batchMode,
-					interval_days: batchIntervalDays,
-					consolidate_days: batchConsolidateDays,
-					exclude_weekdays: batchExcludeWeekdays,
-					remark: batchRemark
-				})
-			});
-			if (res.ok) {
-				const json = (await res.json()) as any;
-				if (json.success) {
-					showToast(`批量生成成功，共生成了 ${json.count} 笔交付需求！`, false);
-					batchRemark = "";
-					await loadAllMetadata();
-				} else {
-					showToast(json.error || "批量生成失败", true);
-				}
-			}
-		} catch (err: any) {
-			showToast("批量生成失败: " + err.message, true);
-		}
-	}
-
 	async function deleteDeliveryReq(deliveryCode: string) {
 		if (!confirm(`您确定要删除交付需求「${deliveryCode}」吗？`)) {
 			return;
@@ -715,14 +595,6 @@
 			}
 		} catch (err: any) {
 			showToast("删除请求失败: " + err.message, true);
-		}
-	}
-
-	function toggleWeekday(day: number) {
-		if (batchExcludeWeekdays.includes(day)) {
-			batchExcludeWeekdays = batchExcludeWeekdays.filter(d => d !== day);
-		} else {
-			batchExcludeWeekdays = [...batchExcludeWeekdays, day];
 		}
 	}
 
@@ -825,8 +697,7 @@
 				.toLowerCase()
 				.includes(search.trim().toLowerCase());
 		
-		const matchLevel = ledgerLevelFilter === "all" || p.plan_level === ledgerLevelFilter;
-		return matchSearch && matchLevel;
+		return matchSearch;
 	});
 
 	$: filteredDeliveryReqs = deliveryRequirements.filter((dr) => {
@@ -854,6 +725,72 @@
 		}
 		return `${mins}分钟`;
 	}
+
+	function getISOWeekString(dateStr: string): string {
+		if (!dateStr) return "";
+		const date = new Date(dateStr);
+		if (Number.isNaN(date.getTime())) return "";
+		const target = new Date(date.valueOf());
+		const dayNr = (date.getDay() + 6) % 7;
+		target.setDate(target.getDate() - dayNr + 3);
+		const firstThursday = target.valueOf();
+		target.setMonth(0, 1);
+		if (target.getDay() !== 4) {
+			target.setMonth(0, 1 + ((4 - target.getDay() + 7) % 7));
+		}
+		const weekNum = 1 + Math.ceil((firstThursday - target.valueOf()) / 604800000);
+		const year = new Date(firstThursday).getFullYear();
+		return `${year}-W${String(weekNum).padStart(2, "0")}`;
+	}
+
+	function getPlanExecutionProgress(plan: Plan) {
+		if (plan.plan_level === 'day') {
+			return {
+				completed: plan.reported_qty || 0,
+				total: plan.plan_qty,
+				percent: plan.plan_qty > 0 ? Math.min(100, Math.round(((plan.reported_qty || 0) / plan.plan_qty) * 100)) : 0
+			};
+		}
+		
+		if (plan.plan_level === 'week') {
+			// Find all day plans belonging to this week plan
+			const childDayPlans = plans.filter(p => p.plan_level === 'day' && p.parent_plan_code === plan.plan_code);
+			const completed = childDayPlans.reduce((sum, p) => sum + (p.reported_qty || 0), 0);
+			return {
+				completed,
+				total: plan.plan_qty,
+				percent: plan.plan_qty > 0 ? Math.min(100, Math.round((completed / plan.plan_qty) * 100)) : 0
+			};
+		}
+		
+		if (plan.plan_level === 'month') {
+			// Find all week plans belonging to this month plan, then all day plans belonging to those week plans
+			const childWeekPlans = plans.filter(p => p.plan_level === 'week' && p.parent_plan_code === plan.plan_code);
+			const weekCodes = childWeekPlans.map(w => w.plan_code);
+			const childDayPlans = plans.filter(p => p.plan_level === 'day' && (p.parent_plan_code === plan.plan_code || (p.parent_plan_code && weekCodes.includes(p.parent_plan_code))));
+			const completed = childDayPlans.reduce((sum, p) => sum + (p.reported_qty || 0), 0);
+			return {
+				completed,
+				total: plan.plan_qty,
+				percent: plan.plan_qty > 0 ? Math.min(100, Math.round((completed / plan.plan_qty) * 100)) : 0
+			};
+		}
+		
+		return { completed: 0, total: plan.plan_qty, percent: 0 };
+	}
+
+	function getDeliveryCoverageStatus(deliveryCode: string) {
+		const step = coverageData.steps?.find(s => s.delivery_code === deliveryCode);
+		return step ? step.status : "未分析";
+	}
+
+	function getDeliveryShortagesStr(deliveryCode: string) {
+		const step = coverageData.steps?.find(s => s.delivery_code === deliveryCode);
+		if (step && step.status === "材料不足缺料" && step.shortages) {
+			return step.shortages.map((s: any) => `${s.material_name} 缺 ${s.short.toFixed(1)}`).join(", ");
+		}
+		return "";
+	}
 </script>
 
 <svelte:head>
@@ -875,15 +812,10 @@
 	<section class="border-base-300 bg-base-100 border-b">
 		<div class="mx-auto flex max-w-7xl flex-col gap-4 px-6 py-5 lg:flex-row lg:items-end lg:justify-between">
 			<div>
-				<div class="breadcrumbs text-base-content/60 text-sm">
-					<ul>
-						<li><a href="/">ERP 工作台</a></li>
-						<li>生产计划与轻量 APS</li>
-					</ul>
-				</div>
-				<h1 class="mt-2 text-3xl font-black tracking-normal">生产计划与轻量 APS</h1>
+				
+				<h1 class="mt-2 text-3xl font-black tracking-normal">APS 生产排产</h1>
 				<p class="text-base-content/65 mt-1 text-sm">
-					基于精细化交付需求、设备日均 21 小时极限负荷与 BOM 物料进行齐套分析、排产模拟和自动完工核销扣料。
+					从 Forecast 下推交付需求生成一张生产排产单，周负荷和日负荷只是同一批排产单的不同视图。
 				</p>
 			</div>
 
@@ -894,28 +826,28 @@
 					on:click={() => (activeTab = "simulator")}
 				>
 					<Icon icon="mdi:calculator" class="mr-1.5 text-lg" />
-					APS排产模拟器
+					生产排产录入
 				</button>
 				<button
 					class="tab {activeTab === 'gantt' ? 'tab-active' : ''}"
 					on:click={() => (activeTab = "gantt")}
 				>
 					<Icon icon="mdi:chart-gantt" class="mr-1.5 text-lg" />
-					排产甘特图
+					周/日负荷视图
 				</button>
 				<button
 					class="tab {activeTab === 'deliveries' ? 'tab-active' : ''}"
 					on:click={() => (activeTab = "deliveries")}
 				>
 					<Icon icon="mdi:truck-delivery-outline" class="mr-1.5 text-lg" />
-					交付需求管理 ({deliveryRequirements.length})
+					交付需求池 ({deliveryRequirements.length})
 				</button>
 				<button
 					class="tab {activeTab === 'ledger' ? 'tab-active' : ''}"
 					on:click={() => (activeTab = "ledger")}
 				>
 					<Icon icon="mdi:format-list-bulleted" class="mr-1.5 text-lg" />
-					计划台账明细 ({filteredPlans.length})
+					排产单台账 ({filteredPlans.length})
 				</button>
 			</div>
 		</div>
@@ -969,74 +901,7 @@
 			<!-- TAB 1: APS SCHEDULER & SIMULATOR           -->
 			<!-- ========================================== -->
 			
-			<!-- Material run-out analysis banner -->
-			<section class="card border-primary/20 bg-gradient-to-r from-primary/10 via-base-100 to-base-100 border shadow-sm">
-				<div class="card-body p-5 flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
-					<div class="flex items-center gap-3">
-						<div class="bg-primary/20 text-primary rounded-full p-2.5">
-							<Icon icon="mdi:database-arrow-right" class="text-2xl" />
-						</div>
-						<div>
-							<h3 class="font-black text-lg">基于 Forecast 消耗的材料可完全满足交付至：<span class="text-primary text-xl font-extrabold">{coverageData.coveredUntilWeek}</span></h3>
-							<p class="text-xs text-base-content/70 mt-1">
-								{#if coverageData.firstShortageWeek}
-									预计在 <span class="font-bold text-error">{coverageData.firstShortageWeek}</span> 将首次出现原材料缺料，瓶颈在于：<span class="font-semibold text-error">{coverageData.firstShortageItem}</span>
-								{:else}
-									当前可用原材料库存充足，能完美交付未来所有 Forecast 需求。
-								{/if}
-							</p>
-						</div>
-					</div>
-					
-					<!-- Collapsible timeline detail -->
-					<div class="dropdown dropdown-end w-full md:w-auto">
-						<button tabindex="0" class="btn btn-outline btn-sm w-full md:w-auto flex items-center gap-1.5">
-							<Icon icon="mdi:timeline-text-outline" />
-							交付消耗满足度时间轴
-							<Icon icon="mdi:chevron-down" />
-						</button>
-						<!-- svelte-ignore a11y-no-noninteractive-tabindex -->
-						<ul tabindex="0" class="dropdown-content menu p-3 shadow-xl bg-base-100 border border-base-300 rounded-box w-96 z-10 max-h-96 overflow-y-auto mt-2">
-							<li class="menu-title font-bold text-sm px-1 border-b border-base-300 pb-1.5 mb-2">消耗模拟详细流水</li>
-							{#if isAnalyzingCoverage}
-								<div class="flex items-center justify-center p-6 gap-2">
-									<span class="loading loading-spinner text-primary"></span>
-									<span class="text-xs text-base-content/60">正在模拟计算...</span>
-								</div>
-							{:else}
-								{#each coverageData.steps as step}
-									<div class="flex items-start justify-between py-2 border-b border-base-100 last:border-b-0 text-xs gap-3">
-										<div class="flex flex-col">
-											<div class="flex items-center gap-1.5 font-bold">
-												<span class="badge badge-sm badge-outline">{step.year_week}</span>
-												<span class="max-w-[120px] truncate" title={step.material_name}>{step.material_name}</span>
-											</div>
-											<div class="text-[10px] text-base-content/50 mt-0.5">需求: {step.quantity}件 ({step.demand_code})</div>
-										</div>
-										<div class="text-right">
-											{#if step.is_covered}
-												<span class="text-success font-semibold flex items-center gap-0.5">
-													<Icon icon="mdi:check-circle" /> 可满足
-												</span>
-											{:else}
-												<span class="text-error font-semibold flex items-center gap-0.5" title={step.shortages.map((s: any) => `${s.material_name} [${s.material_code}] 缺 ${s.short.toFixed(1)}`).join('\n')}>
-													<Icon icon="mdi:alert-circle" /> 缺料
-												</span>
-												<div class="text-[10px] text-error font-semibold mt-0.5">
-													{step.shortages[0]?.material_code} 缺 {step.shortages[0]?.short.toFixed(1)}
-												</div>
-											{/if}
-										</div>
-									</div>
-								{/each}
-								{#if coverageData.steps.length === 0}
-									<p class="text-xs text-base-content/50 p-4 text-center">当前没有待排产的活跃 Forecast 需求</p>
-								{/if}
-							{/if}
-						</ul>
-					</div>
-				</div>
-			</section>
+
 
 			<!-- Simulator Workspace Grid -->
 			<div class="grid grid-cols-1 xl:grid-cols-[1.2fr_0.8fr] gap-6">
@@ -1046,103 +911,36 @@
 					<div class="card-body p-6">
 						<h2 class="card-title text-lg font-black flex items-center gap-2 pb-2 border-b border-base-100">
 							<Icon icon="mdi:calendar-clock" class="text-primary text-xl" />
-							APS 生产计划排产录入
+							APS 生产排产单录入
 						</h2>
 
 						<form on:submit|preventDefault={() => savePlan(false)} class="space-y-4 mt-4">
 							
-							<!-- Plan Level Toggle -->
-							<div class="form-control w-full">
-								<label class="label"><span class="label-text font-bold text-xs uppercase tracking-wider text-base-content/60">计划层级选择</span></label>
-								<div class="join join-horizontal w-full bg-base-200 p-0.5 rounded-lg">
-									<button 
-										type="button" 
-										class="btn btn-xs join-item flex-1 py-1.5 h-auto {planLevel === 'month' ? 'btn-primary text-primary-content' : 'btn-ghost'}" 
-										on:click={() => planLevel = 'month'}>
-										月计划 (Month)
-									</button>
-									<button 
-										type="button" 
-										class="btn btn-xs join-item flex-1 py-1.5 h-auto {planLevel === 'week' ? 'btn-primary text-primary-content' : 'btn-ghost'}" 
-										on:click={() => planLevel = 'week'}>
-										周计划 (Week)
-									</button>
-									<button 
-										type="button" 
-										class="btn btn-xs join-item flex-1 py-1.5 h-auto {planLevel === 'day' ? 'btn-primary text-primary-content' : 'btn-ghost'}" 
-										on:click={() => planLevel = 'day'}>
-										日排产 (APS)
-									</button>
-								</div>
+							<div class="alert bg-primary/5 border border-primary/20 text-primary text-xs p-3 shadow-sm rounded-lg">
+								<Icon icon="mdi:calendar-sync" class="text-lg shrink-0" />
+								<span>Forecast 下推承接月度数量；这里直接录入一张可跨周汇总、按日负荷展示的 APS 生产排产单。</span>
 							</div>
-
-							{#if planLevel === 'month'}
-								<div class="form-control w-full">
-									<label class="label"><span class="label-text font-bold">1. 选择 Forecast 需求 *</span></label>
-									<select class="select select-bordered w-full font-bold" bind:value={formForecastCode}>
-										<option value="" disabled>-- 请选择 Forecast 需求 --</option>
-										{#each demands as d}
-											<option value={d.code}>[{d.yearWeek}] {d.code} - {d.materialName} ({d.customer})</option>
-										{/each}
-									</select>
-								</div>
-
-								<div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-									<div class="form-control">
-										<label class="label"><span class="label-text font-bold">2. 计划月份 *</span></label>
-										<input type="month" class="input input-bordered w-full font-bold" bind:value={yearMonth} />
-									</div>
-									<div class="form-control">
-										<label class="label"><span class="label-text font-bold">3. 月计划总量 *</span></label>
-										<input type="number" class="input input-bordered w-full font-bold text-success" bind:value={planQty} min="1" />
-									</div>
-								</div>
-							{/if}
-
-							{#if planLevel === 'week'}
-								<div class="form-control w-full">
-									<label class="label"><span class="label-text font-bold">1. 选择 Forecast 需求 *</span></label>
-									<select class="select select-bordered w-full font-bold" bind:value={formForecastCode}>
-										<option value="" disabled>-- 请选择 Forecast 需求 --</option>
-										{#each demands as d}
-											<option value={d.code}>[{d.yearWeek}] {d.code} - {d.materialName} ({d.customer})</option>
-										{/each}
-									</select>
-								</div>
-
-								<div class="form-control w-full">
-									<label class="label"><span class="label-text font-bold">2. 关联月度计划 (选填)</span></label>
-									<select class="select select-bordered w-full" bind:value={parentPlanCode}>
-										<option value="">-- 不关联月计划 --</option>
-										{#each plans.filter(p => p.plan_level === 'month') as mp}
-											<option value={mp.plan_code}>{mp.plan_code} (量:{mp.plan_qty} | 月份:{mp.year_month})</option>
-										{/each}
-									</select>
-								</div>
-
-								<div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-									<div class="form-control">
-										<label class="label"><span class="label-text font-bold">3. 计划年周 * (如 2026-W24)</span></label>
-										<input type="text" class="input input-bordered w-full font-bold" placeholder="例如: 2026-W24" bind:value={yearWeek} />
-									</div>
-									<div class="form-control">
-										<label class="label"><span class="label-text font-bold">4. 周计划总量 *</span></label>
-										<input type="number" class="input input-bordered w-full font-bold text-secondary" bind:value={planQty} min="1" />
-									</div>
-								</div>
-							{/if}
-
-							{#if planLevel === 'day'}
-								<!-- Demand Source Selection -->
+							<!-- Demand Source Selection -->
 								<div class="form-control w-full">
 									<!-- svelte-ignore a11y-label-has-associated-control -->
 									<label class="label"><span class="label-text font-bold">1. 选择待排产交付需求 *</span></label>
-									<select class="select select-bordered w-full" bind:value={selectedDeliveryCode}>
+									<select class="select select-bordered w-full font-bold" bind:value={selectedDeliveryCode}>
 										<option value="" disabled selected>-- 请选择具体特定交付需求（待排产/排产中） --</option>
 										{#each deliveryRequirements as dr}
 											{#if dr.status !== '已交付'}
-												<option value={dr.delivery_code}>
-													[{dr.delivery_date}] {dr.delivery_code} - {dr.material_name} (交期量:{dr.delivery_qty}件 | 状态:{dr.status})
+												{@const coverageStatus = getDeliveryCoverageStatus(dr.delivery_code)}
+												{@const shortages = getDeliveryShortagesStr(dr.delivery_code)}
+												<option value={dr.delivery_code} disabled={coverageStatus === '材料不足缺料' || coverageStatus === '成品现货满足'}>
+													[{dr.delivery_date}] {dr.delivery_code} - {dr.material_name} (交付量:{dr.delivery_qty}件)
+													{#if coverageStatus === '材料不足缺料'}
+														- ❌ 无法排产: 材料不足 (缺: {shortages})
+													{:else if coverageStatus === '成品现货满足'}
+														- ✅ 无需排产: 成品已备货
+													{:else if coverageStatus === '材料齐套可排产'}
+														- 🟢 材料齐套 (可排产)
+													{:else}
+														- ({coverageStatus})
+													{/if}
 												</option>
 											{/if}
 										{/each}
@@ -1155,21 +953,11 @@
 									{/if}
 								</div>
 
-								<div class="form-control w-full">
-									<label class="label"><span class="label-text font-bold">2. 关联周度计划 (选填)</span></label>
-									<select class="select select-bordered w-full" bind:value={parentPlanCode}>
-										<option value="">-- 不关联周计划 --</option>
-										{#each plans.filter(p => p.plan_level === 'week') as wp}
-											<option value={wp.plan_code}>{wp.plan_code} (量:{wp.plan_qty} | 周:{wp.year_week})</option>
-										{/each}
-									</select>
-								</div>
-
 								<div class="grid grid-cols-1 md:grid-cols-2 gap-4">
 									<!-- Equipment Selection -->
 									<div class="form-control">
 										<!-- svelte-ignore a11y-label-has-associated-control -->
-										<label class="label"><span class="label-text font-bold">3. 生产机台设备 *</span></label>
+										<label class="label"><span class="label-text font-bold">2. 生产机台设备 *</span></label>
 										<select class="select select-bordered w-full" bind:value={selectedEquipmentCode}>
 											<option value="" disabled selected>-- 选择运行设备 --</option>
 											{#each equipments as eq}
@@ -1181,7 +969,7 @@
 									<!-- Tooling Selection -->
 									<div class="form-control">
 										<!-- svelte-ignore a11y-label-has-associated-control -->
-										<label class="label"><span class="label-text font-bold">4. 生产工装与节拍 *</span></label>
+										<label class="label"><span class="label-text font-bold">3. 生产工装与节拍 *</span></label>
 										<select class="select select-bordered w-full" bind:value={selectedToolingCode}>
 											<option value="" disabled selected>-- 选择生产工装 --</option>
 											{#each toolings as tl}
@@ -1198,14 +986,14 @@
 									<!-- Scheduled Date -->
 									<div class="form-control">
 										<!-- svelte-ignore a11y-label-has-associated-control -->
-										<label class="label"><span class="label-text font-bold">5. 计划生产日期 *</span></label>
+										<label class="label"><span class="label-text font-bold">4. 计划生产日期 *</span></label>
 										<input type="date" class="input input-bordered w-full" bind:value={scheduledDate} />
 									</div>
 
 									<!-- Plan Qty -->
 									<div class="form-control">
 										<!-- svelte-ignore a11y-label-has-associated-control -->
-										<label class="label"><span class="label-text font-bold">6. 计划排产数量 *</span></label>
+										<label class="label"><span class="label-text font-bold">5. 计划排产数量 *</span></label>
 										<input type="number" class="input input-bordered w-full" bind:value={planQty} min="1" />
 									</div>
 								</div>
@@ -1251,18 +1039,17 @@
 										{/if}
 									</div>
 								{/if}
-							{/if}
 
 							<!-- Remark -->
 							<div class="form-control">
 								<!-- svelte-ignore a11y-label-has-associated-control -->
-								<label class="label"><span class="label-text font-bold">{planLevel === 'day' ? '7.' : '5.'} 计划备注</span></label>
+								<label class="label"><span class="label-text font-bold">6. 排产备注</span></label>
 								<input type="text" class="input input-bordered w-full" placeholder="输入排产调整备注说明（如特殊工艺或订单优先级等）" bind:value={remark} />
 							</div>
 
 							<!-- Action Buttons -->
 							<div class="flex flex-wrap gap-2 pt-4 border-t border-base-100">
-								{#if planLevel === 'day'}
+
 									<button class="btn btn-primary flex-1 min-w-[120px]" type="submit" disabled={!selectedDeliveryCode}>
 										<Icon icon="mdi:calendar-plus" class="text-lg" />
 										生成草案
@@ -1280,12 +1067,6 @@
 										<Icon icon="mdi:lightning-bolt" class="text-lg" />
 										智能排产建议
 									</button>
-								{:else}
-									<button class="btn btn-primary w-full" type="submit" disabled={!formForecastCode}>
-										<Icon icon="mdi:calendar-plus" class="text-lg" />
-										创建{planLevel === 'month' ? '月度' : '周度'}计划
-									</button>
-								{/if}
 							</div>
 						</form>
 					</div>
@@ -1307,7 +1088,7 @@
 								{/if}
 							</h3>
 							
-							{#if selectedDeliveryCode || formForecastCode}
+							{#if selectedDeliveryCode}
 								<!-- Completeness status card -->
 								<div class="mt-3 p-3 bg-base-200/50 rounded-lg border border-base-300 flex items-center justify-between gap-3 text-xs">
 									<div class="flex flex-col gap-1">
@@ -1608,6 +1389,7 @@
 															class="p-2 border border-base-300 rounded-lg shadow-sm cursor-pointer hover:shadow-md transition-all scale-95 hover:scale-100 flex flex-col gap-1 {
 																p.status === '已完成' ? 'border-l-4 border-l-success bg-success/5 text-success-content' :
 																p.status === '已下发' ? 'border-l-4 border-l-primary bg-primary/5 text-primary-content' :
+																p.status === '生产中' ? 'border-l-4 border-l-info bg-info/5 text-info-content' :
 																'border-l-4 border-l-amber-500 bg-amber-500/5 text-amber-800 dark:text-amber-200'
 															}"
 															on:click={() => openPlanModal(p)}
@@ -1618,6 +1400,7 @@
 																<span class="badge badge-xs {
 																	p.status === '已完成' ? 'badge-success' :
 																	p.status === '已下发' ? 'badge-primary' :
+																	p.status === '生产中' ? 'badge-info text-white' :
 																	'badge-warning'
 																} scale-90">{p.status}</span>
 															</div>
@@ -1663,152 +1446,19 @@
 				<!-- Left Column: Entry Form -->
 				<section class="card border-base-300 bg-base-100 border shadow-sm self-start">
 					<div class="card-body p-6">
-						<div class="flex items-center justify-between pb-3 border-b border-base-100">
-							<h2 class="card-title text-lg font-black flex items-center gap-2">
-								<Icon icon="mdi:truck-delivery" class="text-primary text-xl" />
-								录入交付计划
-							</h2>
-							
-							<!-- Toggle between Single and Batch -->
-							<div class="join join-horizontal">
-								<button 
-									type="button" 
-									class="btn btn-xs join-item {deliveryInputMode === 'batch' ? 'btn-primary' : 'btn-outline'}" 
-									on:click={() => deliveryInputMode = "batch"}>
-									批量生成
-								</button>
-								<button 
-									type="button" 
-									class="btn btn-xs join-item {deliveryInputMode === 'single' ? 'btn-primary' : 'btn-outline'}" 
-									on:click={() => deliveryInputMode = "single"}>
-									单笔录入
-								</button>
-							</div>
-						</div>
+						<h2 class="card-title text-lg font-black flex items-center gap-2 pb-3 border-b border-base-100 mb-4">
+							<Icon icon="mdi:truck-delivery" class="text-primary text-xl" />
+							录入交付计划
+						</h2>
 
-						{#if deliveryInputMode === 'single'}
-							<!-- Single Entry Form -->
-							<form on:submit|preventDefault={createDeliveryReq} class="space-y-4 mt-4">
-								<div class="form-control w-full">
-									<label class="label"><span class="label-text font-bold">关联 Forecast 需求 *</span></label>
-									<select class="select select-bordered w-full" bind:value={singleForecastCode}>
-										<option value="" disabled>-- 选择需求项目 --</option>
-										{#each demands as d}
-											<option value={d.code}>
-												[{d.yearWeek}] {d.project} - {d.materialName}
-											</option>
-										{/each}
-									</select>
-								</div>
-
-								<div class="form-control w-full">
-									<label class="label"><span class="label-text font-bold">交付日期 *</span></label>
-									<input type="date" class="input input-bordered w-full" bind:value={singleDeliveryDate} />
-								</div>
-
-								<div class="form-control w-full">
-									<label class="label"><span class="label-text font-bold">交付数量 *</span></label>
-									<input type="number" class="input input-bordered w-full" bind:value={singleDeliveryQty} min="1" />
-								</div>
-
-								<div class="form-control w-full">
-									<label class="label"><span class="label-text font-bold">备注</span></label>
-									<input type="text" class="input input-bordered w-full" placeholder="选填，特殊交付备注" bind:value={singleRemark} />
-								</div>
-
-								<div class="pt-2">
-									<button class="btn btn-primary w-full" type="submit">
-										<Icon icon="mdi:plus" class="text-lg" />
-										保存交付需求
-									</button>
-								</div>
-							</form>
-						{:else}
-							<!-- Batch Generation Form -->
-							<form on:submit|preventDefault={batchGenerateDeliveryReq} class="space-y-4 mt-4">
-								<div class="form-control w-full">
-									<label class="label"><span class="label-text font-bold">关联 Forecast 需求 *</span></label>
-									<select class="select select-bordered w-full" bind:value={batchForecastCode}>
-										<option value="" disabled>-- 选择需求项目 --</option>
-										{#each demands as d}
-											<option value={d.code}>
-												[{d.yearWeek}] {d.project} - {d.materialName}
-											</option>
-										{/each}
-									</select>
-								</div>
-
-								<div class="grid grid-cols-2 gap-3">
-									<div class="form-control">
-										<label class="label"><span class="label-text font-bold">开始日期 *</span></label>
-										<input type="date" class="input input-bordered w-full" bind:value={batchStartDate} />
-									</div>
-									<div class="form-control">
-										<label class="label"><span class="label-text font-bold">结束日期 *</span></label>
-										<input type="date" class="input input-bordered w-full" bind:value={batchEndDate} />
-									</div>
-								</div>
-
-								<div class="form-control w-full">
-									<label class="label"><span class="label-text font-bold">交付模式 *</span></label>
-									<select class="select select-bordered w-full" bind:value={batchMode}>
-										<option value="daily">每日等额交付</option>
-										<option value="interval">特定间隔交付</option>
-										<option value="consolidate">集中交付 (累积多日一次性交)</option>
-									</select>
-								</div>
-
-								<div class="grid grid-cols-2 gap-3">
-									<div class="form-control">
-										<label class="label"><span class="label-text font-bold">单次交付量 *</span></label>
-										<input type="number" class="input input-bordered w-full" bind:value={batchQty} min="1" />
-									</div>
-
-									{#if batchMode === 'interval'}
-										<div class="form-control">
-											<label class="label"><span class="label-text font-bold">间隔天数 *</span></label>
-											<input type="number" class="input input-bordered w-full" bind:value={batchIntervalDays} min="1" />
-										</div>
-									{:else if batchMode === 'consolidate'}
-										<div class="form-control">
-											<label class="label"><span class="label-text font-bold">集中合并天数 *</span></label>
-											<input type="number" class="input input-bordered w-full" bind:value={batchConsolidateDays} min="2" />
-										</div>
-									{/if}
-								</div>
-
-								<!-- Exclude Weekdays Selector -->
-								<div class="form-control w-full">
-									<label class="label pb-1">
-										<span class="label-text font-bold">排除特定星期 (红标为排除)</span>
-									</label>
-									<div class="flex flex-wrap gap-1">
-										{#each ['日', '一', '二', '三', '四', '五', '六'] as name, i}
-											{@const isExcluded = batchExcludeWeekdays.includes(i)}
-											<button
-												type="button"
-												class="btn btn-xs {isExcluded ? 'btn-error' : 'btn-outline btn-neutral'}"
-												on:click={() => toggleWeekday(i)}
-											>
-												{name} {isExcluded ? '✖' : ''}
-											</button>
-										{/each}
-									</div>
-								</div>
-
-								<div class="form-control w-full">
-									<label class="label"><span class="label-text font-bold">备注</span></label>
-									<input type="text" class="input input-bordered w-full" placeholder="选填，交付需求备注" bind:value={batchRemark} />
-								</div>
-
-								<div class="pt-2">
-									<button class="btn btn-primary w-full" type="submit">
-										<Icon icon="mdi:cog" class="text-lg" />
-										执行规则批量生成
-									</button>
-								</div>
-							</form>
-						{/if}
+						<DeliveryPlanForm
+							{demands}
+							bind:selectedForecastCode={selectedForecastCodeForPlan}
+							on:success={async (e) => {
+								showToast(e.detail.message, false);
+								await loadAllMetadata();
+							}}
+						/>
 					</div>
 				</section>
 
@@ -1935,14 +1585,7 @@
 						</div>
 
 						<div class="flex flex-wrap items-center gap-2">
-							<span class="text-xs text-base-content/60">级别筛选:</span>
-							<select class="select select-sm select-bordered" bind:value={ledgerLevelFilter}>
-								<option value="all">所有计划</option>
-								<option value="month">月计划</option>
-								<option value="week">周计划</option>
-								<option value="day">日排产</option>
-							</select>
-							<span class="text-xs text-base-content/60">过滤出 {filteredPlans.length} 个计划</span>
+							<span class="text-xs text-base-content/60">当前 {filteredPlans.length} 张 APS 排产单</span>
 							<button class="btn btn-ghost btn-sm text-primary" on:click={loadPlansLedger} title="刷新">
 								<Icon icon="mdi:refresh" class="text-lg" />
 							</button>
@@ -1954,30 +1597,25 @@
 						<table class="table table-md table-zebra">
 							<thead>
 								<tr class="text-xs bg-base-200/50">
-									<th>计划编码</th>
-									<th>排产日期/周期</th>
+									<th>排产单号</th>
+									<th>排产日期</th>
 									<th>成品物料</th>
 									<th>运行机台</th>
 									<th>使用工装</th>
 									<th class="text-right">计划数量</th>
 									<th>预计用时</th>
-									<th>状态 & 隶属</th>
+									<th>状态</th>
 									<th class="text-center">操作</th>
 								</tr>
 							</thead>
 							<tbody>
 								{#each filteredPlans as p}
+									{@const progress = getPlanExecutionProgress(p)}
 									<tr class="hover text-xs">
 										<td>
 											<div class="flex flex-col">
 												<span class="font-mono font-bold text-primary">{p.plan_code}</span>
-												{#if p.plan_level === 'month'}
-													<span class="badge badge-success badge-xs font-bold mt-0.5 scale-90 origin-left">月计划</span>
-												{:else if p.plan_level === 'week'}
-													<span class="badge badge-secondary badge-xs font-bold mt-0.5 scale-90 origin-left">周计划</span>
-												{:else}
-													<span class="badge badge-accent badge-xs font-bold mt-0.5 scale-90 origin-left">日排产</span>
-												{/if}
+												<span class="badge badge-accent badge-xs font-bold mt-0.5 scale-90 origin-left">APS排产</span>
 											</div>
 										</td>
 										<td>
@@ -2021,7 +1659,15 @@
 												<span class="text-base-content/40 font-mono">-</span>
 											{/if}
 										</td>
-										<td class="text-right font-black text-sm">{p.plan_qty} <span class="text-[10px] font-normal text-base-content/60">件</span></td>
+										<td class="text-right">
+											<div class="flex flex-col items-end">
+												<span class="font-black text-sm">{p.plan_qty} <span class="text-[10px] font-normal text-base-content/60">件</span></span>
+												{#if progress.completed > 0}
+													<div class="text-[10px] text-success font-semibold mt-0.5" title="累计完成数">已报合格: {progress.completed}</div>
+													<progress class="progress progress-success w-16 h-1 mt-0.5" value={progress.percent} max="100" title="完工进度: {progress.percent}%"></progress>
+												{/if}
+											</div>
+										</td>
 										<td class="font-semibold text-primary">
 											{#if p.plan_level === 'day'}
 												{formatDuration(p.estimated_duration_minutes)}
@@ -2035,11 +1681,10 @@
 													<span class="badge badge-neutral badge-sm font-bold scale-95">排产中</span>
 												{:else if p.status === "已下发"}
 													<span class="badge badge-primary badge-sm font-bold scale-95">已下发</span>
+												{:else if p.status === "生产中"}
+													<span class="badge badge-info badge-sm text-white font-bold scale-95">生产中</span>
 												{:else if p.status === "已完成"}
 													<span class="badge badge-success badge-sm font-bold scale-95">已完成</span>
-												{/if}
-												{#if p.parent_plan_code}
-													<span class="text-[9px] text-base-content/40 font-mono truncate max-w-[80px]" title="隶属父计划: {p.parent_plan_code}">{p.parent_plan_code}</span>
 												{/if}
 											</div>
 										</td>
@@ -2054,7 +1699,7 @@
 															删除
 														</button>
 													{:else}
-														{#if p.status === "已下发"}
+														{#if p.status === "已下发" || p.status === "生产中"}
 															<button class="btn btn-xs btn-success text-success-content font-bold" on:click={() => completePlan(p.plan_code)}>
 																完工
 															</button>
@@ -2101,6 +1746,7 @@
 					<span class="badge {
 						modalPlan.status === '已完成' ? 'badge-success text-success-content' :
 						modalPlan.status === '已下发' ? 'badge-primary text-primary-content' :
+						modalPlan.status === '生产中' ? 'badge-info text-white font-bold' :
 						'badge-warning'
 					} font-bold">{modalPlan.status}</span>
 				</h3>
@@ -2112,54 +1758,26 @@
 							<div class="font-mono text-xs font-bold mt-0.5">{modalPlan.execution_code || modalPlan.forecast_code}</div>
 						</div>
 						<div class="bg-base-200/50 p-2.5 rounded">
-							<div class="text-[10px] text-base-content/50 font-bold">计划级别</div>
+							<div class="text-[10px] text-base-content/50 font-bold">单据类型</div>
 							<div class="text-xs font-bold mt-0.5 flex items-center gap-1 uppercase">
-								{#if modalPlan.plan_level === 'month'}
-									<span class="badge badge-success badge-sm font-bold">月度</span>
-								{:else if modalPlan.plan_level === 'week'}
-									<span class="badge badge-secondary badge-sm font-bold">周度</span>
-								{:else}
-									<span class="badge badge-accent badge-sm font-bold">日排产</span>
-								{/if}
+								<span class="badge badge-accent badge-sm font-bold">APS排产单</span>
 							</div>
 						</div>
 					</div>
 
-					{#if modalPlan.plan_level === 'month'}
+					<div class="grid grid-cols-2 gap-3">
 						<div class="bg-base-200/50 p-2.5 rounded">
-							<div class="text-[10px] text-base-content/50 font-bold">计划月份</div>
-							<div class="text-xs font-bold mt-0.5">{modalPlan.year_month}</div>
-						</div>
-					{:else if modalPlan.plan_level === 'week'}
-						<div class="grid grid-cols-2 gap-3">
-							<div class="bg-base-200/50 p-2.5 rounded">
-								<div class="text-[10px] text-base-content/50 font-bold">计划年周</div>
-								<div class="text-xs font-bold mt-0.5">{modalPlan.year_week}</div>
+							<div class="text-[10px] text-base-content/50 font-bold">排产日期</div>
+							<div class="text-xs font-bold mt-0.5 flex items-center gap-1">
+								<Icon icon="mdi:calendar" class="text-base-content/60" />
+								{modalPlan.scheduled_date}
 							</div>
-							{#if modalPlan.parent_plan_code}
-								<div class="bg-base-200/50 p-2.5 rounded">
-									<div class="text-[10px] text-base-content/50 font-bold">关联月计划</div>
-									<div class="text-xs font-mono font-bold mt-0.5">{modalPlan.parent_plan_code}</div>
-								</div>
-							{/if}
 						</div>
-					{:else}
-						<div class="grid grid-cols-2 gap-3">
-							<div class="bg-base-200/50 p-2.5 rounded">
-								<div class="text-[10px] text-base-content/50 font-bold">排产日期</div>
-								<div class="text-xs font-bold mt-0.5 flex items-center gap-1">
-									<Icon icon="mdi:calendar" class="text-base-content/60" />
-									{modalPlan.scheduled_date}
-								</div>
-							</div>
-							{#if modalPlan.parent_plan_code}
-								<div class="bg-base-200/50 p-2.5 rounded">
-									<div class="text-[10px] text-base-content/50 font-bold">关联周计划</div>
-									<div class="text-xs font-mono font-bold mt-0.5">{modalPlan.parent_plan_code}</div>
-								</div>
-							{/if}
+						<div class="bg-base-200/50 p-2.5 rounded">
+							<div class="text-[10px] text-base-content/50 font-bold">周视图归属</div>
+							<div class="text-xs font-bold mt-0.5">{modalPlan.scheduled_date ? getISOWeekString(modalPlan.scheduled_date) : "-"}</div>
 						</div>
-					{/if}
+					</div>
 
 					<div class="bg-base-200/50 p-3 rounded">
 						<div class="text-[10px] text-base-content/50 font-bold">成品物料</div>
@@ -2175,7 +1793,7 @@
 						<div class="border border-base-300 p-2.5 rounded text-center">
 							<div class="text-[10px] text-base-content/50 font-semibold">预计用时</div>
 							<div class="text-base font-black mt-0.5 text-primary">
-								{modalPlan.plan_level === 'day' ? formatDuration(modalPlan.estimated_duration_minutes) : '-'}
+								{formatDuration(modalPlan.estimated_duration_minutes)}
 							</div>
 						</div>
 						<div class="border border-base-300 p-2.5 rounded text-center">
@@ -2186,7 +1804,6 @@
 						</div>
 					</div>
 
-					{#if modalPlan.plan_level === 'day'}
 						<div class="grid grid-cols-2 gap-3">
 							<div class="bg-base-200/20 border border-base-300/40 p-2.5 rounded">
 								<div class="text-[10px] text-base-content/50 font-bold">工装模具</div>
@@ -2236,7 +1853,6 @@
 								<label for="modalCloseDev" class="text-xs text-base-content/75 font-semibold cursor-pointer">关闭此计划的异常偏差（偏差闭环）</label>
 							</div>
 						</div>
-					{/if}
 
 					{#if modalPlan.remark}
 						<div class="bg-base-200/50 p-2.5 rounded">
@@ -2280,7 +1896,7 @@
 						>
 							删除计划
 						</button>
-					{:else if modalPlan.status === "已下发"}
+					{:else if modalPlan.status === "已下发" || modalPlan.status === "生产中"}
 						{#if modalPlan.plan_level === 'day'}
 							<button 
 								class="btn btn-success text-success-content btn-sm font-bold" 
@@ -2338,9 +1954,6 @@
 					<div class="text-xs space-y-1.5 bg-base-200/50 p-3 rounded-lg border border-base-300">
 						<div>成品物料: <strong class="text-secondary">{selectedDeliveryReq?.material_code} ({selectedDeliveryReq?.material_name})</strong></div>
 						<div>计划总量: <strong>{planQty} 件</strong> | 推荐工装: <strong>{autoScheduleToolingCode} ({toolings.find(t => t.tooling_code === autoScheduleToolingCode)?.tooling_name || '工装'}, 节拍 {autoScheduleTakt}分钟)</strong></div>
-						{#if parentPlanCode}
-							<div>关联上级计划: <span class="badge badge-sm font-mono">{parentPlanCode}</span></div>
-						{/if}
 						<div class="mt-2 text-base-content/60 font-semibold">推荐分摊方案如下：</div>
 					</div>
 

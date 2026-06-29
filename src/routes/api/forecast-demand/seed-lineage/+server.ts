@@ -1,6 +1,6 @@
+import { clearAllDevStore } from "$lib/server/devStore";
 import { error, json } from "@sveltejs/kit";
 import type { RequestHandler } from "./$types";
-import { clearAllDevStore } from "$lib/server/devStore";
 
 export const POST: RequestHandler = async ({ locals }) => {
 	const db = locals.db?.default;

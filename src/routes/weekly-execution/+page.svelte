@@ -28,6 +28,8 @@
 		parent_plan_code?: string | null;
 		year_month?: string | null;
 		year_week?: string | null;
+		reported_qty?: number;
+		defect_qty?: number;
 	}
 
 	let plans: ProductionPlan[] = [];
@@ -314,7 +316,7 @@
 		fulfillmentRateCount = total > 0 ? Math.round((completedCount / total) * 100) : 0;
 
 		const totalQty = filteredPlans.reduce((sum, p) => sum + (p.plan_qty || 0), 0);
-		const completedQty = completedPlans.reduce((sum, p) => sum + (p.plan_qty || 0), 0);
+		const completedQty = filteredPlans.reduce((sum, p) => sum + (p.reported_qty || 0), 0);
 		fulfillmentRateQty = totalQty > 0 ? Math.round((completedQty / totalQty) * 100) : 0;
 
 		delayedCount = delayedPlans.length;
@@ -346,14 +348,7 @@
 	<section class="border-base-300 bg-base-100 border-b">
 		<div class="mx-auto flex max-w-7xl flex-col gap-4 px-6 py-5 lg:flex-row lg:items-end lg:justify-between">
 			<div>
-				<div class="breadcrumbs text-base-content/60 text-sm">
-					<ul>
-						<li><a href="/">驾驶舱</a></li>
-						<li>{data.section.title}</li>
-						<li>{data.module.title}</li>
-					</ul>
-				</div>
-				<div class="mt-3 flex items-center gap-3">
+				<div class=" flex items-center gap-3">
 					<div class="bg-primary/10 text-primary rounded-lg p-3">
 						<Icon icon={data.module.icon} class="text-2xl" />
 					</div>
@@ -521,7 +516,13 @@
 										<div class="p-4 space-y-3">
 											<div class="flex justify-between items-start gap-1">
 												<div class="font-mono text-xs font-bold text-base-content/50">{plan.plan_code}</div>
-												<div class="badge badge-ghost text-[10px] uppercase font-mono">{plan.status}</div>
+												<span class="badge badge-sm {
+													plan.status === '已下发' ? 'badge-primary text-white' : 
+													plan.status === '生产中' ? 'badge-info text-white' : 
+													'badge-ghost'
+												} font-medium text-[9px] uppercase">
+													{plan.status}
+												</span>
 											</div>
 											
 											<div>
@@ -538,6 +539,12 @@
 													<span class="text-base-content/50">计划数:</span> 
 													<span class="font-bold">{plan.plan_qty}</span>
 												</div>
+												{#if plan.reported_qty}
+													<div class="col-span-2 text-success font-semibold flex items-center justify-between border-t border-base-200/60 pt-1">
+														<span>已报合格: {plan.reported_qty}</span>
+														<span>进度: {Math.min(100, Math.round((plan.reported_qty / plan.plan_qty) * 100))}%</span>
+													</div>
+												{/if}
 												<div class="col-span-2 mt-1 border-t border-base-200/60 pt-1 flex items-center gap-1 text-base-content/60">
 													<Icon icon="mdi:robot-industrial" />
 													<span class="truncate">{plan.equipment_name || plan.equipment_code}</span>
@@ -613,7 +620,11 @@
 										<div class="p-4 space-y-3">
 											<div class="flex justify-between items-start gap-1">
 												<div class="font-mono text-xs font-bold text-base-content/50">{plan.plan_code}</div>
-												<span class="badge badge-sm {plan.status === '已下发' ? 'badge-info text-white' : 'badge-ghost'} font-medium text-[9px] uppercase">
+												<span class="badge badge-sm {
+													plan.status === '已下发' ? 'badge-primary text-white' : 
+													plan.status === '生产中' ? 'badge-info text-white' : 
+													'badge-ghost'
+												} font-medium text-[9px] uppercase">
 													{plan.status}
 												</span>
 											</div>
@@ -632,6 +643,12 @@
 													<span class="text-base-content/50">计划数:</span> 
 													<span class="font-bold">{plan.plan_qty}</span>
 												</div>
+												{#if plan.reported_qty}
+													<div class="col-span-2 text-success font-semibold flex items-center justify-between border-t border-base-200/60 pt-1">
+														<span>已报合格: {plan.reported_qty}</span>
+														<span>进度: {Math.min(100, Math.round((plan.reported_qty / plan.plan_qty) * 100))}%</span>
+													</div>
+												{/if}
 												<div class="col-span-2 mt-1 border-t border-base-200/60 pt-1 flex items-center gap-1 text-base-content/60">
 													<Icon icon="mdi:robot-industrial" />
 													<span class="truncate">{plan.equipment_name || plan.equipment_code}</span>
@@ -785,13 +802,20 @@
 												<span>{plan.scheduled_date}</span>
 											{/if}
 										</td>
-										<td class="font-bold">{plan.plan_qty}</td>
+										<td>
+											<span class="font-bold">{plan.plan_qty}</span>
+											{#if plan.reported_qty}
+												<div class="text-[10px] text-success font-semibold mt-0.5">已报: {plan.reported_qty}</div>
+											{/if}
+										</td>
 										<td class="text-xs">{plan.equipment_name || plan.equipment_code}</td>
 										<td>
 											{#if plan.status === '已完成'}
 												<span class="badge badge-success badge-sm text-white">已完成</span>
 											{:else if plan.status === '已下发'}
-												<span class="badge badge-info badge-sm text-white">已下发</span>
+												<span class="badge badge-primary badge-sm text-white">已下发</span>
+											{:else if plan.status === '生产中'}
+												<span class="badge badge-info badge-sm text-white">生产中</span>
 											{:else}
 												<span class="badge badge-ghost badge-sm">{plan.status}</span>
 											{/if}
@@ -1074,7 +1098,18 @@
 				</button>
 			</div>
 		</div>
-		<div class="modal-backdrop bg-black/40" on:click={() => showDeviationModal = false}></div>
+		<div
+			class="modal-backdrop bg-black/40"
+			role="button"
+			tabindex="0"
+			on:click={() => showDeviationModal = false}
+			on:keydown={(event) => {
+				if (event.key === "Enter" || event.key === " ") {
+					event.preventDefault();
+					showDeviationModal = false;
+				}
+			}}
+		></div>
 	</div>
 {/if}
 
